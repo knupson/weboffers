@@ -169,12 +169,15 @@ def llenado_rectangular(data):
     return mejor
 
 
-def fetch_photo(entry, output):
-    """Recorre las fotos de la ficha de ML en orden y guarda la primera con fondo limpio o recortable."""
+def fetch_photo(entry, output, primero=None):
+    """Recorre las fotos de la ficha de ML en orden y guarda la primera con fondo limpio o recortable.
+
+    29/11: «primero» es una foto elegida a mano (fila de revisión con fotoUrl, otra ficha de ML del mismo
+    producto) para cuando la ficha sólo tiene fotos con caja. Se prueba antes, con el mismo filtro y host."""
     product = ml_prices.get_json(f"/products/{entry['ml']['catalogId']}")
     ml_prices.pause()
     urls = []
-    for picture in product.get("pictures") or []:
+    for picture in ([{"url": primero}] if primero else []) + (product.get("pictures") or []):
         parsed = urlsplit(picture.get("url") or "")
         if parsed.scheme == "https" and parsed.netloc in ALLOWED_HOSTS:
             urls.append(picture["url"])
@@ -281,7 +284,8 @@ def pending_rejection(row, catalog, rejected):
 def build_pending(row, catalog, output, today):
     """Construye la misma entrada y foto para ambas vías de alta."""
     entry = validate_and_build_entries(catalog, [row], today=today)[0]
-    if not fetch_photo(entry, output):
+    manual = row.get("fotoUrl")
+    if not (fetch_photo(entry, output, primero=manual) if manual else fetch_photo(entry, output)):
         return None
     entry["pendienteDesde"] = today
     return entry

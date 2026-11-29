@@ -432,3 +432,45 @@ def test_busqueda_diaria_no_recorre_ml_por_defecto(setup_job, monkeypatch):
     auto.maybe_grow(repo, output, datetime.fromisoformat("2026-11-08T23:30:00+00:00"), mep=1000)
     assert discover.called
     assert not desde_ml.called
+
+
+# 29/11: Fluke 15B+ (B01IH41CUW) tenía una sola foto en su ficha (caja:0.93). Alejandro pidió otra foto limpia:
+# la fila de revisión puede traer «fotoUrl» (otra ficha de ML del mismo producto); se prueba primero con el mismo filtro.
+def test_photo_foto_manual_se_prueba_primero(tmp_path, monkeypatch):
+    ficha, manual = "https://http2.mlstatic.com/ficha.jpg", "https://http2.mlstatic.com/manual.jpg"
+    monkeypatch.setattr(auto.ml_prices, "get_json", lambda _: {"pictures": [{"url": ficha}]})
+    monkeypatch.setattr(auto.ml_prices, "pause", lambda: None)
+    contenido = {ficha: foto("white", caja=True), manual: foto("white")}
+    monkeypatch.setattr(auto.requests, "get", Mock(side_effect=lambda url, timeout: Mock(content=contenido[url])))
+    entry = {"slug": "foto", "ml": {"catalogId": "MLA1"}}
+    assert auto.fetch_photo(entry, tmp_path, primero=manual)
+    assert entry["imageSource"] == manual
+
+
+def test_photo_foto_manual_igual_pasa_el_filtro_y_host_permitido(tmp_path, monkeypatch):
+    ficha, manual = "https://http2.mlstatic.com/ficha.jpg", "https://http2.mlstatic.com/manual.jpg"
+    monkeypatch.setattr(auto.ml_prices, "get_json", lambda _: {"pictures": [{"url": ficha}]})
+    monkeypatch.setattr(auto.ml_prices, "pause", lambda: None)
+    contenido = {ficha: foto("white", caja=True), manual: foto("white", caja=True)}
+    get = Mock(side_effect=lambda url, timeout: Mock(content=contenido[url]))
+    monkeypatch.setattr(auto.requests, "get", get)
+    with pytest.raises(auto.FotoSinFondoLimpio, match="ninguna de 2 fotos"):
+        auto.fetch_photo({"slug": "foto", "ml": {"catalogId": "MLA1"}}, tmp_path, primero=manual)
+    get.reset_mock()
+    with pytest.raises(auto.FotoSinFondoLimpio, match="ninguna de 1 fotos"):
+        auto.fetch_photo({"slug": "foto", "ml": {"catalogId": "MLA1"}}, tmp_path, primero="https://evil.example/x.jpg")
+    assert all("evil" not in c.args[0] for c in get.call_args_list)
+
+
+def test_build_pending_pasa_foto_manual_de_la_fila(tmp_path, monkeypatch):
+    llamado = {}
+    def photo(entry, output, primero=None):
+        llamado["primero"] = primero
+        entry.update(image="/products/x.webp", imageSource=primero)
+        return True
+    monkeypatch.setattr(auto, "fetch_photo", photo)
+    row = candidate(fotoUrl="https://http2.mlstatic.com/manual.jpg")
+    catalogo = [{"asin": "EXISTENTE", "slug": "existente", "category": "Almacenamiento"}]
+    entry = auto.build_pending(row, catalogo, tmp_path, "2026-11-29")
+    assert llamado["primero"] == "https://http2.mlstatic.com/manual.jpg"
+    assert entry["imageSource"] == "https://http2.mlstatic.com/manual.jpg"
