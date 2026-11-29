@@ -193,3 +193,41 @@ def test_fecha_art_y_argumentos_del_comando(state, monkeypatch):
     assert revision.main(["--catalog", str(catalog), "--output", str(output), "aprobar",
                           revision.pair_key(row), "--motivo", "Revisado"]) == 0
     assert read_json(output / "altas-pendientes.json", [])[0]["pendienteDesde"] == TODAY
+
+
+# 29/11: Fluke TL81A y SteelSeries Apex Pro Mini Gen 3 tuvieron dos votos «aprobar» y quedaron trabados con
+# «ValueError: el campo 'category' es obligatorio» (cadena-2026-11-29.log 07:38:40 y 07:47:27). Mismo error el
+# 11, 12, 13 y 19/11. Al aprobar, la categoría vacía sale del dominio exacto de la ficha de ML.
+def test_aprobar_sin_categoria_la_toma_del_dominio_de_la_ficha(state, monkeypatch, capsys):
+    catalog, output, row, _ = state
+    row["category"] = ""
+    save(output / "altas-revision.json", [row])
+    ficha = Mock(return_value={"domain_id": "MLA-MULTIMETERS"})
+    monkeypatch.setattr(revision.ml_prices, "get_json", ficha)
+    assert run(state) == 0
+    ficha.assert_called_once_with(f"/products/{row['catalogId']}")
+    assert read_json(output / "altas-pendientes.json", [])[0]["category"] == "Herramientas"
+    assert read_json(output / "altas-revision.json", None) == []
+    assert "REVISION_CATEGORIA" in capsys.readouterr().out
+
+
+def test_aprobar_sin_categoria_y_dominio_sin_mapear_queda_en_cola_con_motivo(state, monkeypatch, capsys):
+    catalog, output, row, _ = state
+    row["category"] = ""
+    save(output / "altas-revision.json", [row])
+    monkeypatch.setattr(revision.ml_prices, "get_json", Mock(return_value={"domain_id": "MLA-DOMINIO_RARO"}))
+    assert run(state) == 1
+    assert read_json(output / "altas-pendientes.json", []) == []
+    assert len(read_json(output / "altas-revision.json", [])) == 1
+    out = capsys.readouterr().out
+    assert "motivo=sin_categoria" in out and "MLA-DOMINIO_RARO" in out
+
+
+def test_aprobar_sin_categoria_respeta_filtro_de_accesorios(state, monkeypatch, capsys):
+    catalog, output, row, _ = state
+    row.update(category="", amazonTitle="Fluke TL81A Deluxe Electronic Test Lead Kit")
+    save(output / "altas-revision.json", [row])
+    monkeypatch.setattr(revision.ml_prices, "get_json", Mock(return_value={"domain_id": "MLA-MULTIMETERS"}))
+    assert run(state) == 1
+    assert read_json(output / "altas-pendientes.json", []) == []
+    assert "motivo=sin_categoria" in capsys.readouterr().out

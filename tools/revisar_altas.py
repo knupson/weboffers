@@ -15,8 +15,12 @@ import catalog_auto
 from alta_state import read_json, rejected_asins, update_state
 from article_log import alta_line
 from catalog import read_catalog
+import ml_prices
 from ml_prices import item_url
 from publish import write_atomic
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.match_candidates import amazon_category  # noqa: E402
 
 ART = catalog_auto.ART
 
@@ -73,6 +77,24 @@ def _review(catalog_path, output, action, pairs, reason, as_json, today):
         if action == "aprobar":
             rejection = catalog_auto.pending_rejection(row, catalog + pending, excluded)
             evidence = {"precio": row.get("amazonPriceUsd")}
+            # 29/11: el par es dudoso muchas veces POR la categoría («categoría» en reason) y la aprobación sólo
+            # confirma identidad; apply_candidates exige categoría y tiraba ValueError (TL81A, Apex Pro Mini Gen 3,
+            # y antes el 11, 12, 13 y 19/11). Con la identidad confirmada, la ficha de ML ES el producto:
+            # su dominio exacto da la categoría, con el mismo filtro de accesorios que el matcheo (amazon_category:
+            # «Watch Strap» contra una ficha de reloj no va a Relojes). Si no sale, el par queda con motivo claro.
+            if not rejection and not str(row.get("category") or "").strip():
+                try:
+                    domain = (ml_prices.get_json(f"/products/{row['catalogId']}") or {}).get("domain_id") or ""
+                except (catalog_auto.requests.RequestException, ValueError, TypeError, AttributeError) as exc:
+                    domain, evidence["text"] = "", f"ficha ML: {type(exc).__name__}"
+                category = amazon_category({"amazonTitle": row.get("amazonTitle") or ""}, {"domain_id": domain})
+                print(f"{stamp()} REVISION_CATEGORIA par={pair} dominio={domain or '-'} "
+                      f"categoria={category or '-'}", flush=True)
+                if category:
+                    row = {**row, "category": category}
+                else:
+                    rejection = "sin_categoria"
+                    evidence.setdefault("text", f"dominio {domain or 'desconocido'} sin categoría en tools/categorias_ml.py")
             try:
                 entry = None if rejection else catalog_auto.build_pending(row, catalog + pending, output, today)
                 if not rejection and entry is None:

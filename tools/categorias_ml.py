@@ -64,6 +64,8 @@ DOMINIOS_EXACTOS = {
     # 12/11 (Alejandro): categoría nueva Mochilas. Fundas de lluvia, correas u organizadores: match_candidates.
     "MLA-BACKPACKS": "Mochilas",                                    # Osprey Tropos (MLA38592292), Timbuk2 Q 2.0 (MLA38263799)
     "MLA-LAPTOP_BRIEFCASES": "Mochilas",                            # Bellroy Via Work 14L (MLA62969897)
+    # 29/11: SteelSeries Apex Pro Mini Gen 3 (MLA62441725) y Apex Pro TKL Wireless Gen 3 (MLA43643498); 26 en Periféricos.
+    "MLA-PC_KEYBOARDS": "Periféricos",
 }
 
 
