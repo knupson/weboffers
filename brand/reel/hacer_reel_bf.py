@@ -1,10 +1,12 @@
-"""Reel especial de Black Friday (27/11): los productos publicados hoy con mayor ahorro real frente a Mercado Libre.
+"""Reel especial de Black Friday (27/11) y Cyber Monday (30/11): los productos publicados hoy con mayor ahorro real
+frente a Mercado Libre.
 
-Uso (en la VM, dentro de la imagen franquicia400-reel): python3 hacer_reel_bf.py --productos slug1,slug2,slug3,slug4
+Uso (en la VM, dentro de la imagen franquicia400-reel):
+  python3 hacer_reel_bf.py --productos slug1,slug2,slug3,slug4 [--evento blackfriday|cybermonday]
 Cada producto tiene que estar entre los comparables de hoy (precios del día de los dos lados, envío gratis a
 Argentina confirmado, USD 100-400) y ganar en Amazon. Reutiliza el cálculo, la voz y los guiones de hacer_reel.py.
-Salidas: out/blackfriday-AAAA-MM-DD-final.mp4, .txt (Instagram) y -fb.txt (Facebook, link con UTM).
-No toca historial.json; anota los productos en el registro del día (clave reelbf) para que el Reel de las 19 no los repita.
+Salidas: out/<evento>-AAAA-MM-DD-final.mp4, .txt (Instagram) y -fb.txt (Facebook, link con UTM).
+No toca historial.json; anota los productos en el registro del día (clave reelbf o reelcm) para que el Reel de las 19 no los repita.
 """
 from __future__ import annotations
 
@@ -19,6 +21,15 @@ import sys
 import hacer_reel as h
 import recorte
 import registro_dia
+
+# 30/11: mismos pasos para cada fecha especial; sólo cambian los textos. La composición de Remotion es la misma.
+EVENTOS = {
+    'blackfriday': dict(nombre='Black Friday', gancho=['BLACK', 'FRIDAY'], tag='#blackfriday', utm='reel-blackfriday',
+                        content='reel-bf', clave='reelbf'),
+    'cybermonday': dict(nombre='Cyber Monday', gancho=['CYBER', 'MONDAY'], tag='#cybermonday', utm='reel-cybermonday',
+                        content='reel-cm', clave='reelcm'),
+}
+EV = EVENTOS['blackfriday']
 
 
 def pct(p) -> int:
@@ -49,7 +60,7 @@ def elegir(productos, slugs):
 
 
 def guiones(ps, cantidad):
-    textos = [f'Black Friday de verdad. Estos productos salen hasta un {h.palabras(pct(ps[0]))} por ciento menos '
+    textos = [f'{EV["nombre"]} de verdad. Estos productos salen hasta un {h.palabras(pct(ps[0]))} por ciento menos '
               'traídos de Amazon que en Mercado Libre.']
     for p in ps:
         textos.append(f"{h.nombre_corto(p)}. {h.hablado(p['ml'])} en Mercado Libre. Traído de Amazon, con envío e "
@@ -62,12 +73,12 @@ def caption(ps, cantidad, fecha, red):
     lineas = '\n'.join(f"{h.nombre_corto(p)}: ${h.ars(p['ml'])} en Mercado Libre vs ~${h.ars(p['az'])} traído de "
                        f"Amazon ({usd(p)}). {pct(p)}% menos." for p in ps)
     if red == 'ig':
-        link, tags = 'link en la bio.', '#blackfriday #amazonargentina #mercadolibre #comprasalexterior #franquicia400'
+        link, tags = 'link en la bio.', f"{EV['tag']} #amazonargentina #mercadolibre #comprasalexterior #franquicia400"
     else:
-        link = ('https://ofertas.knunet.com/?utm_source=facebook&utm_medium=social&utm_campaign=reel-blackfriday'
-                f"&utm_content=reel-bf-{fecha[:5].replace('/', '-')}")
-        tags = '#blackfriday #amazonargentina #franquicia400'
-    return f'''Black Friday con ahorro real: el precio de hoy en Mercado Libre contra lo que sale traerlo de Amazon, con envío e impuestos.
+        link = (f"https://ofertas.knunet.com/?utm_source=facebook&utm_medium=social&utm_campaign={EV['utm']}"
+                f"&utm_content={EV['content']}-{fecha[:5].replace('/', '-')}")
+        tags = f"{EV['tag']} #amazonargentina #franquicia400"
+    return f'''{EV['nombre']} con ahorro real: el precio de hoy en Mercado Libre contra lo que sale traerlo de Amazon, con envío e impuestos.
 
 {lineas}
 
@@ -82,14 +93,16 @@ Voz: Piper «es_AR-daniela-high» (CC BY-SA 4.0). Música: «Hip Hop 02», Mixki
 '''
 
 
-def main(slugs):
+def main(slugs, evento='blackfriday'):
+    global EV
+    EV = EVENTOS[evento]
     hoy = datetime.now(h.ART).date().isoformat()
     ml, amazon, catalogo = h.datos_hoy(hoy)  # corta si los precios no son de hoy
     mep, eur_usd = h.cotizaciones(any(a.get('currency') == 'EUR' and a.get('checked') == hoy for a in amazon.values()))
     productos = h.comparables(ml, amazon, catalogo, hoy, mep, eur_usd)
     ps = elegir(productos, slugs)
     for p in ps:
-        print(f"BF_PRODUCTO {p['slug']} ml={p['ml']} az={p['az']} usd={p['usd']:.2f} pct={pct(p)}", flush=True)
+        print(f"BF_PRODUCTO evento={evento} {p['slug']} ml={p['ml']} az={p['az']} usd={p['usd']:.2f} pct={pct(p)}", flush=True)
         recorte.asegurar_transparente(h.REPO / 'public/products' / (p['slug'] + '.webp'), h.BASE / 'public' / (p['slug'] + '.png'))
     npx = shutil.which('npx.cmd') or shutil.which('npx')
     ffmpeg = shutil.which('ffmpeg')
@@ -110,33 +123,34 @@ def main(slugs):
                                     nota=f"Ahorrás ~$ {ahorro(p)}\nEn Amazon: {usd(p)}"))
     fecha = datetime.fromisoformat(hoy).strftime('%d/%m/%Y')
     t = props['textos']
-    t['marca'] = 'Franquicia 400 · Black Friday'
-    t['gancho'] = ['BLACK', 'FRIDAY', f'-{pct(ps[0])}%']
+    t['marca'] = f"Franquicia 400 · {EV['nombre']}"
+    t['gancho'] = [*EV['gancho'], f'-{pct(ps[0])}%']
     t['ganchoSub'] = 'Ahorro real frente a Mercado Libre'
     t['cierre'][4] = 'LINK EN LA BIO'
     t['pie'] = f'Precios del {fecha} · Amazon: estimado con envío e impuestos'
     h.escribir(h.BASE / 'src/blackfriday.json', props)
     out = h.BASE / 'out'
     out.mkdir(exist_ok=True)
-    raw, final = out / f'blackfriday-{hoy}.mp4', out / f'blackfriday-{hoy}-final.mp4'
+    raw, final = out / f'{evento}-{hoy}.mp4', out / f'{evento}-{hoy}-final.mp4'
     h.ejecutar([npx, 'remotion', 'render', 'BlackFriday', raw], timeout=3600)
     h.ejecutar([ffmpeg, '-y', '-i', raw, '-c:v', 'copy', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
                 '-c:a', 'aac', '-b:a', '192k', final], timeout=600)
-    (out / f'blackfriday-{hoy}.txt').write_text(caption(ps, len(productos), fecha, 'ig'), encoding='utf-8')
-    (out / f'blackfriday-{hoy}-fb.txt').write_text(caption(ps, len(productos), fecha, 'fb'), encoding='utf-8')
-    registro_dia.reservar(hoy, 'reelbf', [p['slug'] for p in ps])
+    (out / f'{evento}-{hoy}.txt').write_text(caption(ps, len(productos), fecha, 'ig'), encoding='utf-8')
+    (out / f'{evento}-{hoy}-fb.txt').write_text(caption(ps, len(productos), fecha, 'fb'), encoding='utf-8')
+    registro_dia.reservar(hoy, EV['clave'], [p['slug'] for p in ps])
     print(f'BF_LISTO {final}', flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--productos', required=True, help='3 o 4 slugs separados por coma.')
+    parser.add_argument('--evento', choices=sorted(EVENTOS), default='blackfriday')
     args = parser.parse_args()
     slugs = [s.strip() for s in args.productos.split(',') if s.strip()]
     if len(slugs) != 4:
         parser.error('La plantilla BlackFriday lleva 4 productos.')
     try:
-        main(slugs)
+        main(slugs, args.evento)
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
         sys.exit(1)
