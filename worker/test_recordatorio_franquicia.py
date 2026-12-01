@@ -47,7 +47,17 @@ def test_lunes_no_avisa_por_la_busqueda_semanal_retirada():
 def test_calendario_sin_vencimiento_despues_de_noviembre():
     """El esqueleto semanal sigue en diciembre (antes vencía el 30/11)."""
     import datetime as _dt
-    assert "armá el carrusel" in reminder.mensaje(_dt.date(2026, 12, 7))  # lunes
+    assert "armá el carrusel" in reminder.mensaje(_dt.date(2027, 1, 11))  # lunes (el 7/12 es puente)
+
+
+def test_diciembre_carrusel_corrido_por_el_puente_y_especiales():
+    import datetime as _dt
+    lunes7 = reminder.mensaje(_dt.date(2026, 12, 7))
+    assert "armá el carrusel" not in lunes7 and "miércoles 9" in lunes7
+    assert "regalos que llegan antes de Navidad" in reminder.mensaje(_dt.date(2026, 12, 9))
+    assert "Reel especial del aguinaldo" in reminder.mensaje(_dt.date(2026, 12, 18))
+    lunes14 = reminder.mensaje(_dt.date(2026, 12, 14))
+    assert lunes14.count("armá el carrusel") == 1 and "menos de USD 100" in lunes14
 
 
 def test_lunes_pide_el_lote_de_historias_y_el_resto_de_la_semana_no():

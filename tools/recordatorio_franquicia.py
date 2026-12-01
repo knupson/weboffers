@@ -41,11 +41,21 @@ FRASES = {
     "2026-11-27": ["armá el Reel especial de Black Friday"],
     "2026-11-30": ["armá el Reel especial de Cyber Monday"],
     "2026-12-01": ["informe del mes y armá el calendario de diciembre"],
+    # Diciembre (calendario aprobado 01/12: claude.ai/artifact/7Vn8nGSm9rgu3pjNkDYVpr).
+    "2026-12-09": ["armá el carrusel de la semana por API: regalos que llegan antes de Navidad"],
+    "2026-12-14": ["armá el carrusel de la semana por API: regalos de menos de USD 100"],
+    "2026-12-18": ["armá el Reel especial del aguinaldo"],
+    "2026-12-21": ["armá el carrusel de la semana por API: lo que todavía llega antes del 24"],
+    "2026-12-28": ["armá el carrusel de la semana por API: para Reyes, lo que llega antes del 6/01"],
 }
 # Avisos que no necesitan a Claude (una línea).
 NOTAS = {
+    "2026-12-07": "Puente 7 y 8/12: el carrusel pasa al miércoles 9 y el lote de historias va del 9 al 11.",
+    "2026-12-21": "Navidad: el lote de historias va del 21 al 24 (el 25 es feriado). Cada pieza usa la fecha de entrega de su ficha.",
+    "2026-12-28": "Reyes 6/01: sólo productos con entrega antes del 6/01 en la ficha.",
 }
-SIN_CARRUSEL = {"2026-11-23"}  # feriado: pasa al 24
+# Lunes sin el carrusel genérico: feriado (pasa a otro día) o carrusel con tema propio en FRASES.
+SIN_CARRUSEL = {"2026-11-23", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"}
 MINIMO_PRODUCTOS = 100
 MAXIMO_SIN_ENVIO = 3  # tarjetas «no confirmamos el envío» toleradas antes de avisar
 EXTRA_DEPLOY_DATES = {"2026-11-02", "2026-11-03", "2026-11-04", "2026-11-27", "2026-11-30"}
