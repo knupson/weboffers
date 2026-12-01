@@ -42,11 +42,15 @@ FRASES = {
     "2026-11-30": ["armá el Reel especial de Cyber Monday"],
     "2026-12-01": ["informe del mes y armá el calendario de diciembre"],
     # Diciembre (calendario aprobado 01/12: claude.ai/artifact/7Vn8nGSm9rgu3pjNkDYVpr).
-    "2026-12-09": ["armá el carrusel de la semana por API: regalos que llegan antes de Navidad"],
-    "2026-12-14": ["armá el carrusel de la semana por API: regalos de menos de USD 100"],
+    # Campaña y reglas aprobadas el 01/12 (detalle en el calendario).
+    "2026-12-09": ["armá el carrusel de la semana por API: regalos que llegan antes de Navidad",
+                   "lanzá la campaña regalos-dic26"],
+    "2026-12-14": ["armá el carrusel de la semana por API: regalos de menos de USD 100",
+                   "medí la regla del rebote de la semana del 7/12"],
     "2026-12-18": ["armá el Reel especial del aguinaldo"],
     "2026-12-21": ["armá el carrusel de la semana por API: lo que todavía llega antes del 24"],
     "2026-12-28": ["armá el carrusel de la semana por API: para Reyes, lo que llega antes del 6/01"],
+    "2026-12-31": ["medí la regla de los Reels de enero (seguidores de Instagram hoy)"],
 }
 # Avisos que no necesitan a Claude (una línea).
 NOTAS = {
