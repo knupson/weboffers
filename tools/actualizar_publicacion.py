@@ -3,18 +3,56 @@
 import argparse
 from collections import Counter
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "worker"))
 import alta_state
+import ml_prices
 import publicacion
+import worker
 from requisitos import modo_actual
 
 
 def log(mensaje):
     print(f"{datetime.now(publicacion.ART):%Y-%m-%d %H:%M:%S} {mensaje}", flush=True)
+
+
+def _sin_lectura(output, today):
+    try:
+        prices = json.loads((output / "ml-prices.json").read_text(encoding="utf-8"))
+        if not isinstance(prices, dict) or not isinstance(prices.get("failed", []), list):
+            raise ValueError("ml-prices.json inválido")
+        if prices.get("date") != today or not prices.get("failed"):
+            return frozenset()
+        chrome = json.loads(ml_prices.ruta_chrome(output, today).read_text(encoding="utf-8"))
+        if not isinstance(chrome, dict) or not isinstance(chrome.get("items"), dict):
+            raise ValueError("archivo de Chrome inválido")
+        catalog = worker.load_catalog(
+            worker.resolve_path(os.environ.get("CATALOG_PATH", "../data/catalog.json")),
+            output / "catalog-auto.json")
+        failed, salida = set(prices["failed"]), set()
+        for product in catalog:
+            slug = product.get("slug")
+            cid = (product.get("ml") or {}).get("catalogId")
+            if slug not in failed or not cid:
+                continue
+            if cid not in chrome["items"]:
+                salida.add(slug)
+                continue
+            item = chrome["items"][cid]
+            motivo = item.get("motivo", "")
+            # 02/12 (revisor): toda duda de Chrome es «no leí» (verificacion_ml, pagina_repetida…); sólo estas dos son
+            # respuesta real de ML: el catálogo sin ofertas o redirigido a otro catálogo.
+            real = motivo == "sin_items" or motivo.startswith("pagina_de_otro_catalogo")
+            if item.get("results") is None and not real:
+                salida.add(slug)
+        return frozenset(salida)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        log(f"PUBLICACION_SIN_LECTURA_DESCONOCIDA {exc}")
+        return frozenset()
 
 
 def actualizar(texto, output, today=None):
@@ -27,7 +65,8 @@ def actualizar(texto, output, today=None):
 
     def operation():
         estado = publicacion.cargar(output)
-        nuevo, cuentas = publicacion.transicion(estado, desglose, today, modo_actual())
+        nuevo, cuentas = publicacion.transicion(estado, desglose, today, modo_actual(),
+                                               sin_lectura=_sin_lectura(output, today))
         publicacion.guardar(output, nuevo)
         motivos = Counter(datos[1] for slug, datos in desglose.items()
                           if estado.get(slug, {}).get("situacion") == "publicado" and datos[0] == "FILTRADO")
@@ -44,7 +83,8 @@ def actualizar(texto, output, today=None):
         totales = Counter(item["situacion"] for item in nuevo.values())
         log(f"PUBLICACION_OK publicados={totales['publicado']} "
             f"republicacion={totales['republicacion']} no_revisar={totales['no_revisar']} "
-            f"salieron={cuentas['salieron']} republicados={cuentas['republicados']}")
+            f"salieron={cuentas['salieron']} republicados={cuentas['republicados']} "
+            f"sin_lectura={cuentas['sin_lectura']}")
         return nuevo, cuentas
 
     return alta_state.update_state([], output / "altas.json", operation)

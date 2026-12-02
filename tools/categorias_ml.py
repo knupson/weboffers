@@ -66,6 +66,8 @@ DOMINIOS_EXACTOS = {
     "MLA-LAPTOP_BRIEFCASES": "Mochilas",                            # Bellroy Via Work 14L (MLA62969897)
     # 29/11: SteelSeries Apex Pro Mini Gen 3 (MLA62441725) y Apex Pro TKL Wireless Gen 3 (MLA43643498); 26 en Periféricos.
     "MLA-PC_KEYBOARDS": "Periféricos",
+    # 02/12 (Alejandro aprobó el par): GL.iNet GL-BE6500 Flint 3e (MLA65234721); 16 en Redes en data/catalog.json.
+    "MLA-ROUTERS_AND_WIRELESS_SYSTEMS": "Redes",
 }
 
 

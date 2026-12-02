@@ -28,6 +28,7 @@ import urllib.request
 CDP = "http://127.0.0.1:9222"
 ART = timezone(timedelta(hours=-3))
 TIMEOUT_PAGINA = 40
+TIMEOUT_ABRIDOR = 5
 ESPERA_CARGA = 3
 INTENTOS_LECTURA = 4  # hasta ~12 s para que la página tenga su estado inicial
 # Ritmo: una página cada 4 a 7 s, como una persona mirando; ML pide verificación de cuenta a clientes automáticos
@@ -138,7 +139,12 @@ class Cdp:
         if session:
             msg["sessionId"] = session
         await self.ws.send(json.dumps(msg))
-        r = await asyncio.wait_for(fut, timeout)
+        try:
+            r = await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"CDP {method} sin respuesta en {timeout}s") from exc
+        finally:
+            self.pend.pop(msg["id"], None)
         if "error" in r:
             raise RuntimeError(f"{method}: {r['error']}")
         return r.get("result", {})
@@ -171,19 +177,51 @@ async def _tiene_sesion_ml(c, target_id):
         await c.call("Target.detachFromTarget", {"sessionId": s})
 
 
+async def _renderer_responde(c, target_id):
+    s = None
+    try:
+        s = (await c.call("Target.attachToTarget", {"targetId": target_id, "flatten": True},
+                          timeout=TIMEOUT_ABRIDOR))["sessionId"]
+        r = await c.call("Runtime.evaluate", {"expression": "1", "returnByValue": True}, s,
+                         timeout=TIMEOUT_ABRIDOR)
+        return not r.get("exceptionDetails")
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        if s:
+            try:
+                await c.call("Target.detachFromTarget", {"sessionId": s}, timeout=TIMEOUT_ABRIDOR)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 async def buscar_abridor(c):
     """targetId de una pestaña del perfil con sesión de ML, o None."""
     global _abridor
     paginas = [t for t in (await c.call("Target.getTargets"))["targetInfos"]
                if _es_pagina_de_usuario(t) and t["targetId"] not in _propias]
-    if _abridor and any(t["targetId"] == _abridor for t in paginas):
-        return _abridor
+    paginas.sort(key=lambda t: t["targetId"] != _abridor)
+    _abridor = None
     for t in paginas:
+        # 02/12: las cookies respondían incluso en los renderers colgados del incidente de las 07:17.
+        if not await _renderer_responde(c, t["targetId"]):
+            print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ML_CHROME_PESTANA_COLGADA "
+                  f"target={t['targetId']} url={t['url']}", file=sys.stderr, flush=True)
+            if re.match(r"^https?://(?:www\.)?mercadolibre\.com\.ar/p/MLA\d+(?:/|\?|#|$)", t["url"]):
+                try:
+                    cerrada = await c.call("Target.closeTarget", {"targetId": t["targetId"]},
+                                          timeout=TIMEOUT_ABRIDOR)
+                    if cerrada.get("success", True):
+                        print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ML_CHROME_PESTANA_CERRADA "
+                              f"target={t['targetId']} url={t['url']}", file=sys.stderr, flush=True)
+                except Exception:  # noqa: BLE001
+                    pass
+            continue
         try:
             if await _tiene_sesion_ml(c, t["targetId"]):
                 _abridor = t["targetId"]
                 return _abridor
-        except RuntimeError:
+        except (RuntimeError, TimeoutError):
             continue
     return None
 
@@ -395,6 +433,11 @@ async def main(cids):
             print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ML_CHROME_RECONEXION intento={reconexion + 1}/{RECONEXIONES} "
                   f"pendientes={len(pendientes)} motivo={type(exc).__name__}: {str(exc)[:120]}", file=sys.stderr, flush=True)
             await asyncio.sleep(ESPERA_RECONEXION)
+    if codigo == 1:
+        for cid in cids:
+            if cid not in items or not items[cid].get("leido"):
+                items[cid] = {"results": None, "motivo": "chrome_falla", "paginas": 0,
+                              "leido": datetime.now(ART).isoformat(timespec="seconds")}
     print(json.dumps({"generado": datetime.now(ART).isoformat(timespec="seconds"), "segundos": round(time.time() - inicio),
                       "items": items}, ensure_ascii=False))
     return codigo

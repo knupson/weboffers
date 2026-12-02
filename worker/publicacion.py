@@ -93,10 +93,11 @@ def _entrada(situacion: str, today: str, motivo: str, asin: str) -> dict:
 
 def transicion(
     estado: dict, desglose: dict[str, tuple[str, str, str]], today: str, modo: str,
+    sin_lectura=frozenset(),
 ) -> tuple[dict, dict]:
     nuevo = deepcopy(estado)
     cuentas = {"salieron": 0, "republicados": 0, "a_no_revisar": 0,
-               "nuevos_publicados": 0}
+               "nuevos_publicados": 0, "sin_lectura": 0}
     if modo not in {"alta", "verificacion"}:
         raise ValueError("Modo de publicación inválido")
     publicados = sum(item["situacion"] == "publicado" for item in estado.values())
@@ -121,6 +122,10 @@ def transicion(
             cuenta = "republicados" if situacion == "republicacion" else "nuevos_publicados"
             cuentas[cuenta] += 1
         elif resultado == "FILTRADO":
+            if slug in sin_lectura and motivo.startswith("ml_") and situacion != "publicado":
+                cuentas["sin_lectura"] += 1
+                _log(f"PUBLICACION_SIN_LECTURA {slug}")
+                continue
             if situacion == "publicado":
                 nuevo[slug] = _entrada("republicacion", today, motivo, asin)
                 cuentas["salieron"] += 1

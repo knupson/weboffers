@@ -116,7 +116,7 @@ def test_nueva_pestana_usa_solo_la_que_abrio_el_abridor(monkeypatch):
                 return {"sessionId": "s-" + params["targetId"]}
             if method == "Network.getCookies":
                 return {"cookies": [{"name": "ssid", "value": "x"}, {"name": "orguseridp", "value": "1"}]}
-            if method == "Runtime.evaluate":
+            if method == "Runtime.evaluate" and params["expression"] != "1":
                 self.targets += [{"targetId": "AJENA", "type": "page", "url": "chrome://newtab/"},
                                  {"targetId": "MIA", "type": "page", "url": "about:blank", "openerId": "A"}]
                 return {"result": {"value": True}}
@@ -127,3 +127,111 @@ def test_nueva_pestana_usa_solo_la_que_abrio_el_abridor(monkeypatch):
     tid, s = asyncio.run(ml_chrome.nueva_pestana(CdpFalso(), None))
     assert (tid, s) == ("MIA", "s-MIA")
     assert ml_chrome._propias == {"MIA"}
+
+
+@pytest.mark.parametrize("cacheado", [False, True])
+@pytest.mark.parametrize("url,cerrar", [
+    ("https://www.mercadolibre.com.ar/p/MLA123/s", True),
+    ("https://www.mercadolibre.com.ar/", False),
+    ("https://otro.com/p/MLA123/s", False),
+])
+def test_abridor_colgado_se_salta(monkeypatch, capsys, cacheado, url, cerrar):
+    import asyncio
+
+    class CdpFalso:
+        def __init__(self):
+            self.cerradas, self.detach = [], []
+
+        async def call(self, method, params=None, session=None, timeout=30):
+            if method == "Target.getTargets":
+                return {"targetInfos": [
+                    {"targetId": "COLGADA", "type": "page", "url": url},
+                    {"targetId": "SANA", "type": "page", "url": "https://www.mercadolibre.com.ar/"},
+                ]}
+            if method == "Target.attachToTarget":
+                return {"sessionId": params["targetId"]}
+            if method == "Network.getCookies":
+                return {"cookies": [{"name": n, "value": "1"} for n in ml_chrome.COOKIES_SESION_ML]}
+            if method == "Runtime.evaluate":
+                assert params["expression"] == "1"
+                assert timeout <= 5
+                if session == "COLGADA":
+                    raise TimeoutError("renderer colgado")
+                return {"result": {"value": 1}}
+            if method == "Target.detachFromTarget":
+                self.detach.append(params["sessionId"])
+                if params["sessionId"] == "COLGADA":
+                    assert timeout <= 5
+                    raise TimeoutError("detach colgado")
+            if method == "Target.closeTarget":
+                assert timeout <= 5
+                self.cerradas.append(params["targetId"])
+            return {}
+
+    c = CdpFalso()
+    monkeypatch.setattr(ml_chrome, "_abridor", "COLGADA" if cacheado else None)
+    monkeypatch.setattr(ml_chrome, "_propias", set())
+    assert asyncio.run(ml_chrome.buscar_abridor(c)) == "SANA"
+    assert c.cerradas == (["COLGADA"] if cerrar else [])
+    assert "COLGADA" in c.detach
+    assert ml_chrome._abridor == "SANA"
+    err = capsys.readouterr().err
+    assert f"ML_CHROME_PESTANA_COLGADA target=COLGADA url={url}" in err
+    assert ("ML_CHROME_PESTANA_CERRADA" in err) == cerrar
+
+
+def test_timeout_cdp_tiene_metodo_y_plazo():
+    import asyncio
+
+    class WsFalso:
+        async def send(self, msg):
+            pass
+
+    with pytest.raises(TimeoutError, match="CDP Runtime.evaluate sin respuesta en 0.001s"):
+        asyncio.run(ml_chrome.Cdp(WsFalso()).call("Runtime.evaluate", timeout=.001))
+
+
+def test_reconexiones_agotadas_marcan_pendientes(monkeypatch, capsys):
+    import asyncio
+    from datetime import datetime
+
+    class CdpFalso:
+        async def call(self, *args, **kwargs):
+            raise TimeoutError("CDP Runtime.evaluate sin respuesta en 5s")
+
+    leido = datetime.now(ml_chrome.ART).isoformat(timespec="seconds")
+    previo = {"results": [], "motivo": "ok", "paginas": 1, "leido": leido}
+
+    async def falla(cids, items):
+        items["MLA1"] = previo
+        await CdpFalso().call("Runtime.evaluate")
+
+    monkeypatch.setattr(ml_chrome, "sesion", falla)
+    monkeypatch.setattr(ml_chrome, "ESPERA_RECONEXION", 0)
+    assert asyncio.run(ml_chrome.main(["MLA1", "MLA2", "MLA3"])) == 1
+    items = json.loads(capsys.readouterr().out)["items"]
+    assert items["MLA1"] == previo
+    for cid in ("MLA2", "MLA3"):
+        assert items[cid] == {"results": None, "motivo": "chrome_falla", "paginas": 0,
+                              "leido": items[cid]["leido"]}
+        fecha = datetime.fromisoformat(items[cid]["leido"])
+        assert fecha.date() == datetime.now(ml_chrome.ART).date()
+        assert fecha.utcoffset() == ml_chrome.ART.utcoffset(None)
+        assert fecha.microsecond == 0
+
+
+def test_timeout_catalogo_conserva_leido(monkeypatch):
+    import asyncio
+    from datetime import datetime
+
+    async def timeout(*args):
+        raise TimeoutError()
+
+    monkeypatch.setattr(ml_chrome, "leer_catalogo", timeout)
+    monkeypatch.setattr(ml_chrome, "PAUSA_MIN", 0)
+    monkeypatch.setattr(ml_chrome, "PAUSA_MAX", 0)
+    monkeypatch.setattr(ml_chrome, "INICIO", ml_chrome.time.monotonic())
+    items = {}
+    asyncio.run(ml_chrome.recorrer(None, None, "t", "s", ["MLA1"], items))
+    assert items["MLA1"]["motivo"] == "timeout_catalogo"
+    assert items["MLA1"]["leido"].startswith(datetime.now(ml_chrome.ART).date().isoformat())

@@ -15,6 +15,78 @@ from publicacion import ART
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("item,saltear", [
+    (None, True),
+    ({"results": None, "motivo": "chrome_falla"}, True),
+    ({"results": None, "motivo": "timeout_catalogo"}, True),
+    ({"results": None, "motivo": "error:TimeoutError"}, True),
+    ({"results": None, "motivo": "sin_items"}, False),
+    ({"results": None, "motivo": "pagina_de_otro_catalogo:MLA9"}, False),
+    ({"results": [], "motivo": "ok"}, False),
+    ({"results": [], "motivo": "chrome_falla"}, False),
+    ({"results": None, "motivo": "verificacion_ml"}, True),
+    ({"results": None, "motivo": "pagina_repetida"}, True),
+])
+@pytest.mark.parametrize("origen", ["repo", "auto"])
+def test_actualizar_sin_lectura(tmp_path, monkeypatch, capsys, item, saltear, origen):
+    sys.path.insert(0, str(ROOT / "tools"))
+    import actualizar_publicacion as cli
+
+    today = "2026-12-02"
+    catalog = tmp_path / "catalog.json"
+    productos = [{"slug": "nuevo", "ml": {"catalogId": "MLA123"}}]
+    catalog.write_text(json.dumps(productos if origen == "repo" else []), encoding="utf-8")
+    (tmp_path / "catalog-auto.json").write_text(
+        json.dumps(productos if origen == "auto" else []), encoding="utf-8")
+    monkeypatch.setenv("CATALOG_PATH", str(catalog))
+    monkeypatch.setenv("PUBLICACION_MODO", "alta")
+    (tmp_path / "publicacion.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "ml-prices.json").write_text(
+        json.dumps({"date": today, "failed": ["nuevo"]}), encoding="utf-8")
+    (tmp_path / f"ml-chrome-{today}.json").write_text(
+        json.dumps({"date": today, "items": {} if item is None else {"MLA123": item}}), encoding="utf-8")
+    nuevo, cuentas = cli.actualizar(producto("nuevo", "FILTRADO", "ml_presente"), tmp_path, today)
+    assert ("nuevo" not in nuevo) == saltear
+    assert cuentas["sin_lectura"] == int(saltear)
+    assert ("PUBLICACION_SIN_LECTURA nuevo" in capsys.readouterr().out) == saltear
+
+
+@pytest.mark.parametrize("caso", [
+    "prices_ausente", "prices_roto", "chrome_ausente", "chrome_roto", "catalogo_ausente",
+    "catalogo_roto", "prices_forma", "chrome_forma", "catalogo_auto_roto",
+    "prices_ayer", "no_failed",
+])
+def test_sin_lectura_desconocida_conserva_comportamiento(tmp_path, monkeypatch, capsys, caso):
+    sys.path.insert(0, str(ROOT / "tools"))
+    import actualizar_publicacion as cli
+
+    today = "2026-12-02"
+    catalog = tmp_path / "catalog.json"
+    prices = tmp_path / "ml-prices.json"
+    chrome = tmp_path / f"ml-chrome-{today}.json"
+    catalog.write_text(json.dumps([{"slug": "nuevo", "ml": {"catalogId": "MLA123"}}]), encoding="utf-8")
+    prices.write_text(json.dumps({"date": today, "failed": ["nuevo"]}), encoding="utf-8")
+    chrome.write_text(json.dumps({"date": today, "items": {}}), encoding="utf-8")
+    monkeypatch.setenv("CATALOG_PATH", str(catalog))
+    monkeypatch.setenv("PUBLICACION_MODO", "alta")
+    (tmp_path / "publicacion.json").write_text("{}", encoding="utf-8")
+    if caso.endswith("ausente"):
+        {"prices_ausente": prices, "chrome_ausente": chrome, "catalogo_ausente": catalog}[caso].unlink()
+    elif caso.endswith("roto"):
+        {"prices_roto": prices, "chrome_roto": chrome, "catalogo_roto": catalog,
+         "catalogo_auto_roto": tmp_path / "catalog-auto.json"}[caso].write_text("{", encoding="utf-8")
+    elif caso.endswith("forma"):
+        (prices if caso == "prices_forma" else chrome).write_text("[]", encoding="utf-8")
+    else:
+        prices.write_text(json.dumps({"date": "2026-12-01" if caso == "prices_ayer" else today,
+                                      "failed": [] if caso == "no_failed" else ["nuevo"]}), encoding="utf-8")
+    nuevo, cuentas = cli.actualizar(producto("nuevo", "FILTRADO", "ml_presente"), tmp_path, today)
+    assert nuevo["nuevo"]["situacion"] == "no_revisar"
+    assert cuentas["sin_lectura"] == 0
+    if caso not in {"prices_ayer", "no_failed"}:
+        assert "PUBLICACION_SIN_LECTURA_DESCONOCIDA" in capsys.readouterr().out
+
+
 def test_estado_corrupto_no_se_pisa(tmp_path):
     path = tmp_path / "publicacion.json"
     original = b'{"historia":'
@@ -79,7 +151,7 @@ def test_cli_escribe_estado_y_resumen(tmp_path):
     assert state["uno"]["desde"] in {antes, datetime.now(ART).date().isoformat()}
     assert "PUBLICACION_CAMBIO uno ausente->publicado motivo=" in result.stdout
     assert "PUBLICACION_CAMBIO tres ausente->no_revisar motivo=envio" in result.stdout
-    assert "PUBLICACION_OK publicados=2 republicacion=0 no_revisar=1 salieron=0 republicados=0" in result.stdout
+    assert "PUBLICACION_OK publicados=2 republicacion=0 no_revisar=1 salieron=0 republicados=0 sin_lectura=0" in result.stdout
     assert all(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", line)
                for line in result.stdout.splitlines())
     assert "PUBLICACION_OK" in next((tmp_path / "logs").glob("worker-*.log")).read_text(encoding="utf-8")

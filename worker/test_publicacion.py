@@ -15,7 +15,7 @@ from publicacion import (
 ASIN = "B0BZR9TMBJ"
 TODAY = "2026-11-12"
 CUENTAS = {"salieron": 0, "republicados": 0, "a_no_revisar": 0,
-           "nuevos_publicados": 0}
+           "nuevos_publicados": 0, "sin_lectura": 0}
 
 
 def entrada(situacion, **cambios):
@@ -26,6 +26,35 @@ def entrada(situacion, **cambios):
 
 def test_constantes():
     assert (NO_REVISAR_DIAS, REPUBLICACION_INTENTOS, ALERTA_SALIDAS) == (7, 3, 10)
+
+
+@pytest.mark.parametrize("anterior,modo", [
+    (None, "alta"), (entrada("no_revisar", hasta=TODAY), "alta"),
+    (entrada("republicacion", intentos=2, ultimoIntento="2026-11-11"), "verificacion"),
+])
+@pytest.mark.parametrize("motivo", ["ml_presente", "ml_hoy", "envio_gratis"])
+@pytest.mark.parametrize("sin_lectura", [frozenset(), frozenset({"producto"})])
+def test_sin_lectura_no_penaliza_ml(anterior, modo, motivo, sin_lectura, capsys):
+    estado = {} if anterior is None else {"producto": anterior}
+    original = deepcopy(estado)
+    nuevo, cuentas = transicion(estado, {"producto": ("FILTRADO", motivo, ASIN)},
+                               TODAY, modo, sin_lectura=sin_lectura)
+    saltear = bool(sin_lectura) and motivo.startswith("ml_")
+    assert cuentas["sin_lectura"] == int(saltear)
+    if saltear:
+        assert nuevo == estado
+    else:
+        assert nuevo["producto"]["situacion"] == "no_revisar"
+    assert estado == original
+    assert ("PUBLICACION_SIN_LECTURA producto" in capsys.readouterr().out) == saltear
+
+
+def test_sin_lectura_publicado_sale_a_republicacion():
+    estado = {"producto": entrada("publicado"), "sano": entrada("publicado")}
+    nuevo, cuentas = transicion(estado, {"producto": ("FILTRADO", "ml_presente", ASIN)},
+                               TODAY, "verificacion", sin_lectura={"producto"})
+    assert nuevo["producto"] == entrada("republicacion", desde=TODAY, motivo="ml_presente")
+    assert cuentas == {**CUENTAS, "salieron": 1}
 
 
 def test_vencido_no_se_renueva_en_verificacion():
