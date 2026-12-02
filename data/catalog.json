@@ -1512,9 +1512,10 @@
     },
     "ml": {
       "price": 494999,
-      "url": "https://meli.la/29FnkHS",
+      "url": "https://www.mercadolibre.com.ar/p/MLA70064344",
       "checked": "2026-10-30",
-      "catalogId": "MLA69434971"
+      "catalogId": "MLA70064344",
+      "name": "Procesador Intel Core Ultra 5 250k Plus 30 Tops 5.3 Ghz 18 Core Lga 1851 Bx80768250k"
     },
     "verdict": "amazon",
     "imageSource": "https://www.intel.com/content/www/us/en/newsroom/news/client-computing/intel-announces-new-intel-core-ultra-200s-plus-series-desktop-processors.html"
