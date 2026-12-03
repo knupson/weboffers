@@ -235,3 +235,21 @@ def test_timeout_catalogo_conserva_leido(monkeypatch):
     asyncio.run(ml_chrome.recorrer(None, None, "t", "s", ["MLA1"], items))
     assert items["MLA1"]["motivo"] == "timeout_catalogo"
     assert items["MLA1"]["leido"].startswith(datetime.now(ml_chrome.ART).date().isoformat())
+
+
+def test_presupuesto_agotado_por_timeout_deja_ml_chrome_tope(monkeypatch, capsys):
+    # 03/12 07:19:23: el catálogo MLA37689144 se cortó por el plazo global (asyncio.TimeoutError con el presupuesto
+    # vencido) y salió código 3 sin la línea ML_CHROME_TOPE: no quedó cuántos catálogos faltaban leer.
+    import asyncio
+
+    async def lento(*args):
+        ml_chrome.INICIO = ml_chrome.time.monotonic() - ml_chrome.TOPE - 1
+        raise asyncio.TimeoutError()
+
+    monkeypatch.setattr(ml_chrome, "leer_catalogo", lento)
+    monkeypatch.setattr(ml_chrome, "INICIO", ml_chrome.time.monotonic())
+    with pytest.raises(ml_chrome.TopeML):
+        asyncio.run(ml_chrome.recorrer(None, None, "t", "s", ["MLA1", "MLA2", "MLA3"], {}))
+    err = capsys.readouterr().err
+    assert "motivo=presupuesto_agotado" in err
+    assert "ML_CHROME_TOPE" in err and "quedan 3 sin leer" in err

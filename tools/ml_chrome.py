@@ -350,6 +350,8 @@ async def recorrer(c, ctx, tid, s, cids, items):
         except asyncio.TimeoutError:
             if time.monotonic() - INICIO >= TOPE:
                 print(linea(cid, {'results': None, 'motivo': 'presupuesto_agotado'}), file=sys.stderr, flush=True)
+                print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ML_CHROME_TOPE {TOPE:.0f} s; quedan {len(cids) - n} sin leer",
+                      file=sys.stderr, flush=True)
                 raise TopeML()
             items[cid] = {"results": None, "motivo": "timeout_catalogo", "paginas": 0}
         except TopeML:
