@@ -323,6 +323,7 @@ def test_worker_deja_los_precios_a_la_cadena(tmp_path, monkeypatch):
     monkeypatch.setattr(ml_prices, "maybe_refresh", lambda *a, **kw: order.append("ml"))
     monkeypatch.setattr(worker.telegram, "maybe_post", lambda *a, **kw: order.append("telegram"))
     monkeypatch.setattr(ml_prices, "merge", lambda *a, **kw: [])
+    monkeypatch.setattr(worker.publicacion, "cargar", lambda output: {})  # 04/12: Telegram lee publicacion.json
     worker.run_once()
     assert order == ["telegram"]
 

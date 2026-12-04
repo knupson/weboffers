@@ -473,7 +473,13 @@ class Cadena:
             records = self.summary["pasos"][first:]
             failed = sum(p["estado"] != "ok" for p in records)
             if bloque == "verificacion":
-                verificacion_fallida = bool(failed)
+                # 04/12: una falla de verificacion:ml (cualquier causa) deja sin precio de hoy sólo a lo que no se leyó (no
+                # se publica, regla 1: data.ts ml_hoy y hasBothTodayPrices del deploy) y el deploy de la verificación ya salió con esos datos; frenar el alta por eso
+                # dejó sin desplegar las altas confirmadas (ALTA_SIN_DEPLOY 07:35:48). Cualquier otra falla frena.
+                fallidos = [p["paso"] for p in records if p["estado"] != "ok"]
+                verificacion_fallida = any(p != "verificacion:ml" for p in fallidos)
+                if fallidos and not verificacion_fallida:
+                    self.log("ALTA_DEPLOY_CON_FALLA verificacion:ml (productos sin precio de hoy no se publican)")
             self.log(f"ETAPA_RESUMEN {bloque} pasos={len(records)} ok={len(records) - failed} fallidos={failed}")
         self.summary["fin"] = self.stamp()
         self.save()

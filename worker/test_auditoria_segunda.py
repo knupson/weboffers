@@ -21,6 +21,7 @@ def test_falla_telegram_no_dispara_precios_ni_alta(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(worker, "load_catalog", lambda *a: [])
     monkeypatch.setattr(worker.rates, "get_rates", lambda: None)
     monkeypatch.setattr(worker.ml_prices, "merge", lambda *a, **kw: [])
+    monkeypatch.setattr(worker.publicacion, "cargar", lambda output: {})  # 04/12: Telegram lee publicacion.json
     calls = []
     def task(name):
         def run(*a, **kw):

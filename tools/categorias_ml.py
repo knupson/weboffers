@@ -68,6 +68,9 @@ DOMINIOS_EXACTOS = {
     "MLA-PC_KEYBOARDS": "Periféricos",
     # 02/12 (Alejandro aprobó el par): GL.iNet GL-BE6500 Flint 3e (MLA65234721); 16 en Redes en data/catalog.json.
     "MLA-ROUTERS_AND_WIRELESS_SYSTEMS": "Redes",
+    # 04/12 (Alejandro aprobó los pares): dominios leídos en REVISION_CATEGORIA de la cadena del 04/12 07:22 y 07:25.
+    "MLA-RAM_MEMORY_MODULES": "Componentes",                        # Corsair CMK16GX4M2E3200C16 (MLA22251726)
+    "MLA-POWER_GRINDERS": "Herramientas",                           # DeWalt DCG413B (MLA14033351)
 }
 
 

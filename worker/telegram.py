@@ -179,10 +179,20 @@ def send(product):
               {"chat_id": chat, "text": text, "parse_mode": "HTML"})
 
 
-def maybe_post(catalog, state_path, now=None):
-    """Publica un producto en cada horario de POST_HOURS (Argentina). Devuelve el slug publicado o None."""
+def maybe_post(catalog, state_path, now=None, publicados=None):
+    """Publica un producto en cada horario de POST_HOURS (Argentina). Devuelve el slug publicado o None.
+
+    publicados: slugs con situacion «publicado» en output/publicacion.json. 04/12 12:01: salió la Yeti GX, un alta
+    confirmada a las 07:31 que no se desplegó (ALTA_SIN_DEPLOY 07:35); el sitio no tenía su foto y sendPhoto dio 400.
+    publicacion.json se escribe después de DEPLOY_OK, así que «publicado» quiere decir que la ficha está en el sitio.
+    None sólo lo usan los tests que no prueban este filtro; worker.run_once siempre lo pasa."""
     if not is_configured():
         return None
+    if publicados is not None:
+        fuera = sorted(p["slug"] for p in catalog if p.get("slug") not in publicados and is_comparable(p, now))
+        if fuera:
+            print(f"TELEGRAM_NO_PUBLICADOS {len(fuera)} {','.join(fuera[:10])}", flush=True)
+        catalog = [p for p in catalog if p.get("slug") in publicados]
     now = (now or datetime.now(timezone.utc)).astimezone(ART)
     today = now.date().isoformat()
     slots = [h for h in POST_HOURS if now.hour >= h]

@@ -230,3 +230,15 @@ def test_turno_sin_comparables_queda_en_el_log(tmp_path, monkeypatch, capsys):
     assert telegram.maybe_post([], tmp_path / "s.json", noon) is None
     assert "TELEGRAM_SIN_COMPARABLES slot=2026-10-30T12 catalogo=0" in capsys.readouterr().out
     post.assert_not_called()
+
+
+def test_solo_elige_fichas_publicadas_en_el_sitio(tmp_path, monkeypatch, capsys):
+    # 04/12 12:01: eligió logitech-g-yeti-gx, alta confirmada sin desplegar (ALTA_SIN_DEPLOY 07:35); Telegram no pudo
+    # bajar la foto del sitio y sendPhoto dio 400 «failed to get HTTP URL content».
+    post = Mock()
+    post.return_value.ok = True
+    monkeypatch.setattr(telegram.requests, "post", post)
+    assert telegram.maybe_post(CATALOG, tmp_path / "s.json", noon_art(), publicados=set()) is None
+    assert not post.called
+    assert "TELEGRAM_NO_PUBLICADOS 1 con-foto" in capsys.readouterr().out
+    assert telegram.maybe_post(CATALOG, tmp_path / "s.json", noon_art(), publicados={"con-foto"}) == "con-foto"

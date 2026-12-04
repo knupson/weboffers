@@ -47,6 +47,18 @@ def main(paso):
             # F-15: el archivo de hoy es el parcial que dejó el alta; la verificación no corrió completa.
             raise RuntimeError("los precios de hoy son parciales (completo: false); la verificación no los completó")
         failed = data.get("failed") or []
+        if paso == "ml" and failed and publicacion_modo() == "alta":
+            # 04/12: verificacion:ml dejó 15 fallas (Chrome sin leer 03:44-04:02) y alta:ml las volvió a contar:
+            # 15 de 145 pasó el 10 % y el alta no se desplegó (ALTA_SIN_DEPLOY 07:35). Las de productos que ya
+            # maneja la verificación (publicado, republicacion, no_revisar) no son de este bloque: se informan y no
+            # cuentan; siguen sin precio de hoy, así que no se publican igual.
+            estado = publicacion.cargar(output)
+            hoy = datetime.now(publicacion.ART).date().isoformat()
+            heredadas = [s for s in failed if publicacion.motivo_estado({"slug": s}, estado, hoy, "alta")]
+            if heredadas:
+                print(f"ML_FALLAS_HEREDADAS {len(heredadas)} de la verificación, no cuentan para el alta: "
+                      f"{', '.join(heredadas)}", flush=True)
+            failed = [s for s in failed if s not in heredadas]
         if paso == "ml" and failed:
             # F-20: una consulta de ML sin precio no deja un archivo inválido (el producto no se publica, la regla 1 se
             # cumple) y ya se reintentó dentro del paso (F-21). Una falla aislada no hace fallar el paso, porque eso frena

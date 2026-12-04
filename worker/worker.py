@@ -14,6 +14,7 @@ import amazon_prices
 import creators_api
 import ml_prices
 import ml_fichas
+import publicacion
 import publish
 import rates
 import telegram
@@ -75,6 +76,9 @@ def run_once():
                 now=datetime.now(timezone.utc),
             ), amazon_prices_path),
             resolve_path(os.environ.get("TELEGRAM_STATE_PATH", "output/telegram-state.json")),
+            # 04/12: sólo fichas que están en el sitio; sin publicacion.json válido, cargar() levanta y no sale nada.
+            publicados={slug for slug, item in publicacion.cargar(output_dir).items()
+                        if item["situacion"] == "publicado"},
         )
     except Exception as exc:
         # 16/11: dos ConnectionError (12:01 y 13:01) sin detalle; el token va en la URL, así que se tapa.

@@ -120,11 +120,16 @@ def test_bucle_no_llama_precios_ni_alta(tmp_path, monkeypatch):
     post = Mock()
     monkeypatch.setattr(worker.ml_prices, "merge", merge)
     monkeypatch.setattr(worker.telegram, "maybe_post", post)
+    # 04/12: Telegram sólo recibe las fichas con situacion «publicado» (no republicacion, no_revisar ni altas sin deploy).
+    monkeypatch.setattr(worker.publicacion, "cargar", lambda output: {
+        "en-sitio": {"situacion": "publicado"}, "salio": {"situacion": "republicacion"},
+        "excluido": {"situacion": "no_revisar"}})
     worker.run_once()
     for mock in mocks:
         mock.assert_not_called()
     assert merge.call_args.args[0] == repo + automatic[1:]
     post.assert_called_once()
+    assert post.call_args.kwargs["publicados"] == {"en-sitio"}
     assert json.loads((tmp_path / "offers.json").read_text()) == {"previo": True}
 
 

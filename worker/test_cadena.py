@@ -112,7 +112,8 @@ def corrida(tmp_path, promovidas=1, vencidos=0, falla=None, sin_desglose=False, 
         actual = runner.summary["pasos"][-1]
         runner.llamadas.append((actual["bloque"], command))
         assert actual["estado"] == "en_curso"
-        if falla == (actual["bloque"], actual["paso"].split(":")[-1]):
+        clave = (actual["bloque"], actual["paso"].split(":")[-1])
+        if falla == clave or (isinstance(falla, set) and clave in falla):
             return Hijo(reloj, seconds=65, code=1, err="error simulado")
         if "/app/tools/confirmar_altas.py" in command:
             return Hijo(reloj, out=f"ALTAS_OK promovidas={promovidas} rechazadas=0 siguen_pendientes=0 vencidos={vencidos}\n")
@@ -223,6 +224,22 @@ def test_alta_no_despliega_si_verificacion_fallo(tmp_path):
     assert code == 1
     alta = [p["paso"] for p in runner.summary["pasos"] if p["bloque"] == "alta"]
     assert alta == [f"alta:{p}" for p in ("barrido_amazon", "barrido_ml", "barrido_altas", "dudosos", "chrome", "altas", "amazon", "ml_chrome", "ml", "mas_vendidos")]
+    assert not any("--ahora" in c for c in comandos)
+    assert "ALTA_SIN_DEPLOY verificacion_fallida" in (tmp_path / "cadena-2026-11-06.log").read_text()
+
+
+def test_falla_de_verificacion_ml_no_frena_el_deploy_del_alta(tmp_path):
+    # 04/12: verificacion:ml falló por 15 lecturas de Chrome y ALTA_SIN_DEPLOY dejó 3 altas confirmadas afuera.
+    runner, comandos, code = corrida(tmp_path, falla=("verificacion", "ml"))
+    assert code == 1
+    assert any("--ahora" in c for c in comandos)
+    log = (tmp_path / "cadena-2026-11-06.log").read_text()
+    assert "ALTA_SIN_DEPLOY" not in log and "ALTA_DEPLOY_CON_FALLA verificacion:ml" in log
+
+
+def test_falla_de_ml_mas_otro_paso_de_verificacion_sigue_frenando(tmp_path):
+    runner, comandos, code = corrida(tmp_path, falla={("verificacion", "ml"), ("verificacion", "deploy")})
+    assert code == 1
     assert not any("--ahora" in c for c in comandos)
     assert "ALTA_SIN_DEPLOY verificacion_fallida" in (tmp_path / "cadena-2026-11-06.log").read_text()
 
