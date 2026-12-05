@@ -38,6 +38,8 @@ def env(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "@canal")
     monkeypatch.setattr(telegram.requests, "head", Mock(return_value=Mock(status_code=200)))
+    monkeypatch.setattr(telegram.requests, "get", Mock(return_value=Mock(
+        status_code=200, headers={"content-type": "image/jpeg"}, content=b"JPEG")))
 
 
 def test_sin_jpg_usa_la_vista_previa_og(tmp_path, monkeypatch, capsys):
@@ -47,8 +49,26 @@ def test_sin_jpg_usa_la_vista_previa_og(tmp_path, monkeypatch, capsys):
     post.return_value.ok = True
     monkeypatch.setattr(telegram.requests, "post", post)
     assert telegram.maybe_post(CATALOG, tmp_path / "s.json", noon_art()) == "con-foto"
-    assert post.call_args.kwargs["data"]["photo"] == "https://ofertas.knunet.com/og/con-foto.jpg"
+    assert post.call_args.kwargs["files"]["photo"] == ("con-foto.jpg", b"JPEG", "image/jpeg")
+    telegram.requests.get.assert_called_once_with("https://ofertas.knunet.com/og/con-foto.jpg", timeout=20)
     assert "TELEGRAM_FOTO_OG con-foto" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bajada", [
+    Mock(status_code=404, headers={"content-type": "text/html"}, content=b"<html>"),
+    Mock(side_effect=telegram.requests.ConnectionError("x")),
+])
+def test_si_no_baja_la_foto_manda_la_url(tmp_path, monkeypatch, capsys, bajada):
+    # 04/12: la foto se sube como archivo; si no se puede bajar, queda el envío por URL de antes.
+    monkeypatch.setattr(telegram.requests, "get", bajada if isinstance(bajada.side_effect, Exception)
+                        else Mock(return_value=bajada))
+    post = Mock()
+    post.return_value.ok = True
+    monkeypatch.setattr(telegram.requests, "post", post)
+    assert telegram.maybe_post(CATALOG, tmp_path / "s.json", noon_art()) == "con-foto"
+    assert post.call_args.kwargs["data"]["photo"] == "https://ofertas.knunet.com/products/con-foto.jpg"
+    assert post.call_args.kwargs["files"] is None
+    assert "TELEGRAM_FOTO_SIN_DESCARGA" in capsys.readouterr().out
 
 
 def test_error_de_la_api_deja_la_descripcion_en_el_log(tmp_path, monkeypatch, capsys):
@@ -121,7 +141,7 @@ def test_posts_photo_first_then_once_per_day(tmp_path, monkeypatch):
     url, = post.call_args.args
     assert url.endswith("/sendPhoto")
     data = post.call_args.kwargs["data"]
-    assert data["photo"] == "https://ofertas.knunet.com/products/con-foto.jpg"
+    assert post.call_args.kwargs["files"]["photo"][0] == "con-foto.jpg"
     assert "Con &lt;foto&gt;" in data["caption"] and "Amazon.es" in data["caption"]
     assert "USD" not in data["caption"] and "EUR" not in data["caption"]
     assert "comisión" in data["caption"]

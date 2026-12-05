@@ -135,6 +135,22 @@ def photo_url(product):
     return og
 
 
+def _download(url):
+    """Bytes del JPEG para subirlo a Telegram. 04/12: la Yeti GX dio 400 «failed to get HTTP URL content» en cada
+    turno de 12:01 a 23:01 con /og/logitech-g-yeti-gx.jpg respondiendo 200 (JPEG 1200x630) a curl; subir el archivo
+    evita que Telegram tenga que bajarlo. Si no se puede bajar, se cae a mandar la URL como antes."""
+    try:
+        resp = requests.get(url, timeout=20)
+        tipo = resp.headers.get("content-type", "")
+        if resp.status_code == 200 and tipo.startswith("image/") and resp.content:
+            return resp.content
+        motivo = f"{resp.status_code} {tipo}"
+    except requests.RequestException as exc:
+        motivo = type(exc).__name__
+    print(f"TELEGRAM_FOTO_SIN_DESCARGA {url} {motivo}; se manda la URL", flush=True)
+    return None
+
+
 _sleep = time.sleep
 # 27/11: el 27/11 12:01:06 un ConnectionResetError(104) dejó el turno de las 12 sin salir hasta el ciclo siguiente.
 # Se reintenta lo que seguro no llegó: corte de conexión, ConnectTimeout y 5xx. ReadTimeout no (el mensaje pudo
@@ -142,10 +158,10 @@ _sleep = time.sleep
 RETRY_WAITS = (2, 5)
 
 
-def _post(url, data):
+def _post(url, data, files=None):
     for attempt, wait in enumerate(RETRY_WAITS + (None,), start=1):
         try:
-            resp = requests.post(url, data=data, timeout=60)
+            resp = requests.post(url, data=data, files=files, timeout=60)
         except requests.exceptions.ReadTimeout:
             raise
         except (requests.exceptions.ConnectionError, requests.exceptions.ConnectTimeout) as exc:
@@ -172,8 +188,15 @@ def send(product):
     text = caption(product)
     # 20/11: el 19/11 21:01 sendPhoto dio ReadTimeout con 20 s; Telegram baja la foto antes de responder.
     if product.get("image"):
-        _post(f"https://api.telegram.org/bot{token}/sendPhoto",
-              {"chat_id": chat, "photo": photo_url(product), "caption": text, "parse_mode": "HTML"})
+        url = photo_url(product)
+        data = {"chat_id": chat, "caption": text, "parse_mode": "HTML"}
+        photo = _download(url)
+        if photo is None:
+            data["photo"] = url
+            _post(f"https://api.telegram.org/bot{token}/sendPhoto", data)
+        else:
+            _post(f"https://api.telegram.org/bot{token}/sendPhoto", data,
+                  files={"photo": (url.rsplit("/", 1)[-1], photo, "image/jpeg")})
     else:
         _post(f"https://api.telegram.org/bot{token}/sendMessage",
               {"chat_id": chat, "text": text, "parse_mode": "HTML"})
