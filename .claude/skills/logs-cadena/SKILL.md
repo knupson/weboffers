@@ -36,6 +36,8 @@ Imprime los pasos de la cadena y de tras-alta, el lock, las últimas líneas del
 | Vigía externo (pi3, cron cada 10 min, avisa por Telegram) | pi3 `/home/claude/vigia_externo.log` | `ssh pi3 'tail -20 /home/claude/vigia_externo.log'` | ART |
 | Estado público del build | `https://ofertas.knunet.com/estado.json` | `curl -s` | — |
 
+Desde el 05/12/2026 `/opt/docker/franquicia400/worker/output` es un bind mount de `/data/franquicia400/output` (línea en `/etc/fstab`; `docker.service` lo espera por el drop-in `docker.service.d/franquicia400-output.conf`). Las rutas de esta tabla siguen valiendo; el espacio sale de `/data`, no de `/`. `findmnt /opt/docker/franquicia400/worker/output` confirma que está montado.
+
 Los crons están en `ssh docker 'crontab -l'` (una sola línea: `cadena.py` 03:30). La unidad `franquicia-tras-alta.path` quedó deshabilitada el 09/11.
 
 ## Marcadores útiles para grep
