@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -32,6 +33,9 @@ MARCAS_FALLA = re.compile(r"Falló|DEPLOY_FAIL|DEPLOY_ALERT caída|AMAZON_SCRAPE
 DUDOSO_PAR = re.compile(r"DUDOSO_PARA_ALEJANDRO par=(\S+)")
 ML_FALLAS_TOLERADAS = 3  # "no se pudo consultar" sueltas por día antes de avisar
 SIN_LATIDO_MIN = 75      # el worker imprime al menos una vez por hora
+# 05/12: «/» de la VM llegó al 100 % (41 MB libres) y el build del Reel de las 19 falló sin ningún aviso.
+DISCO_RUTA = "/"
+DISCO_MAX_PCT = 90
 
 
 MOTIVO_MAX = 400  # tope del motivo de un paso de la cadena dentro del aviso
@@ -78,6 +82,19 @@ def chequear_umami_ip(sh=sh, ip=ip_publica):
     return {}
 
 
+def chequear_disco(disco=shutil.disk_usage, ruta=DISCO_RUTA):
+    try:
+        uso = disco(ruta)
+    except OSError as e:
+        return {"disco": f"no se pudo medir el disco {ruta} ({type(e).__name__})"}
+    pct = uso.used * 100 // uso.total
+    if pct > DISCO_MAX_PCT:
+        libres = uso.free / 2**30
+        return {"disco": f"el disco {ruta} de la VM docker está al {pct} % ({libres:.1f} GB libres); "
+                         "probá «docker builder prune» y revisá qué creció"}
+    return {}
+
+
 def leer_json_contenedor(contenedor, ruta):
     code, out = sh("docker", "exec", contenedor, "cat", ruta)
     return json.loads(out) if code == 0 and out.strip() else None
@@ -91,10 +108,11 @@ def chequeos(ahora, **kw):
         return {"vigia-error": f"el vigía falló al revisar ({type(e).__name__}: {str(e)[:80]})"}
 
 
-def _chequeos(ahora, internet=hay_internet, sh=sh, leer=leer_json_contenedor, bajar=rf.bajar, logs_dir=LOGS_WORKER, cadena_dir="/home/claude/logs"):
+def _chequeos(ahora, internet=hay_internet, sh=sh, leer=leer_json_contenedor, bajar=rf.bajar, logs_dir=LOGS_WORKER, cadena_dir="/home/claude/logs",
+              disco=shutil.disk_usage):
     """Devuelve {clave: texto} con cada problema encontrado ahora."""
     hoy = ahora.date().isoformat()
-    problemas = {}
+    problemas = chequear_disco(disco)  # antes que internet: un disco lleno rompe todo aunque no haya salida
     if (ahora.hour, ahora.minute) >= (5, 30):
         problemas.update(chequear_cadena(hoy, cadena_dir))
     if not internet():

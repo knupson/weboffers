@@ -28,6 +28,12 @@ def bajar_ok(url):
     return json.dumps({"preciosDe": "2026-11-05", "publicados": 100})
 
 
+def disco(pct):
+    """Imita shutil.disk_usage con el porcentaje usado pedido (sobre 100 GB)."""
+    total = 100 * 2**30
+    return lambda ruta: v.shutil._ntuple_diskusage(total, total * pct // 100, total - total * pct // 100)
+
+
 def log(tmp_path, *lineas):
     (tmp_path / "worker-2026-11-05.log").write_text("\n".join(lineas) + "\n", encoding="utf-8")
 
@@ -36,7 +42,8 @@ def correr(tmp_path, **kw):
     (tmp_path / "cadena-2026-11-05.json").write_text(json.dumps({
         "fecha": "2026-11-05", "fin": "2026-11-05T05:00:00-03:00", "pasos": [{"paso": p, "estado": "ok"} for p in PASOS]
     }), encoding="utf-8")
-    args = dict(cadena_dir=str(tmp_path), internet=lambda: True, sh=fake_sh(), leer=leer_ok, bajar=bajar_ok, logs_dir=str(tmp_path))
+    args = dict(cadena_dir=str(tmp_path), internet=lambda: True, sh=fake_sh(), leer=leer_ok, bajar=bajar_ok, logs_dir=str(tmp_path),
+                disco=disco(50))
     args.update(kw)
     return v.chequeos(HOY, **args)
 
@@ -350,3 +357,20 @@ def test_misma_alerta_de_ml_no_se_repite_y_una_nueva_si(tmp_path, monkeypatch):
     problemas["ml-fallas:5"] = "Mercado Libre: 5 consultas fallidas hoy"
     v.main(HOY + datetime.timedelta(hours=12), enviar=lambda t, e: enviados.append(t))
     assert len(enviados) == 2 and "5 consultas" in enviados[-1]
+
+
+def test_disco_lleno_avisa(tmp_path):
+    # 05/12: «/» de la VM al 100 % (41 MB libres) rompió el build del Reel de las 19 sin ningún aviso.
+    log(tmp_path, "09:16:05 LATIDO worker")
+    p = correr(tmp_path, disco=disco(91))
+    assert "disco" in p and "91 %" in p["disco"]
+
+
+def test_disco_al_90_no_avisa(tmp_path):
+    log(tmp_path, "09:16:05 LATIDO worker")
+    assert "disco" not in correr(tmp_path, disco=disco(90))
+
+
+def test_disco_lleno_avisa_aunque_no_haya_internet(tmp_path):
+    p = correr(tmp_path, internet=lambda: False, disco=disco(99))
+    assert "disco" in p and "internet" in p

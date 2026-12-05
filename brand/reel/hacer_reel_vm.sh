@@ -25,6 +25,9 @@ mkdir -p "$R/registro"
 SCRIPT=hacer_reel.py
 if [ "${1:-}" = "--historia" ]; then SCRIPT=hacer_historia.py; shift; fi
 if [ "${1:-}" = "--lote" ]; then SCRIPT=lote_historias.py; shift; fi
+# 05/12: «/» llegó al 100 % (16,9 GB de caché de build sin uso) y este build falló en apt-get (exit 100):
+# no salió el Reel de las 19. Se borra el caché de build de más de 48 h antes de construir.
+docker builder prune -f --filter until=48h >/dev/null || echo "$(TS) REEL_AVISO no se pudo limpiar el caché de build"
 docker build -q -t franquicia400-reel "$R/codigo" >/dev/null
 echo "$(TS) REEL_IMAGEN_OK"
 docker run --rm \

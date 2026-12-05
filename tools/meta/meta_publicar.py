@@ -27,6 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = "https://graph.facebook.com/v21.0"
 POLL_INTERVAL = 10  # s entre chequeos de status_code
 POLL_MAX = 360      # s máximo de espera (6 min)
+# 05/12: el reel 4752311301761981 quedó publicado (22:45:46Z) pero el primer GET de status, justo después del
+# finish, dio «http 400 graph 100: ... does not exist». Se contó como fallo y el reintento lo iba a duplicar.
+# Ese 400 se tolera durante los primeros GRACIA_NO_EXISTE segundos; cualquier otro error corta enseguida.
+GRACIA_NO_EXISTE = 60
 MAX_INTENTOS = 3
 VENCIDO_TRAS = datetime.timedelta(hours=6)
 
@@ -132,14 +136,23 @@ def publicar_ig(entry, token):
     return r["id"]
 
 
+def _todavia_no_existe(exc):
+    texto = str(exc)
+    return "graph 100" in texto and "does not exist" in texto
+
+
 def esperar_fb_publicado(video_id, token):
-    fin = time.monotonic() + POLL_MAX
+    inicio = time.monotonic()
+    fin = inicio + POLL_MAX
     estado = {}
     while time.monotonic() < fin:
         try:
             estado = graph_get("/" + video_id, {"fields": "status"}, token,
                                timeout=min(30, max(0.001, fin - time.monotonic()))).get("status") or {}
         except MetaError as exc:
+            if _todavia_no_existe(exc) and time.monotonic() + POLL_INTERVAL <= inicio + GRACIA_NO_EXISTE:
+                time.sleep(POLL_INTERVAL)
+                continue
             raise MetaError("Reel %s: status=%s; %s" % (video_id, json.dumps(estado), exc)) from exc
         publicacion = estado.get("publishing_phase") or {}
         fases = [estado.get(k) or {} for k in ("uploading_phase", "processing_phase", "publishing_phase")]

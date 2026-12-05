@@ -211,3 +211,42 @@ def test_telegram_error_claro_reintenta_en_el_ciclo_siguiente(tmp_path, monkeypa
     monkeypatch.setattr(telegram, "send", lambda product: llamadas.append("ok"))
     telegram.maybe_post([], state, now)
     assert llamadas == ["p1", "ok"]
+
+
+NO_EXISTE = ("http 400 graph 100: Unsupported get request. Object with ID 'video' does not exist, "
+             "cannot be loaded due to missing permissions, or does not support this operation.")
+
+
+def _reloj(monkeypatch):
+    clock = [0]
+    monkeypatch.setattr(meta.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(meta.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    return clock
+
+
+def test_fb_tolera_no_existe_justo_despues_de_finish(monkeypatch):
+    # 05/12: reel 4752311301761981 publicado 22:45:46Z, pero el primer GET de status dio 400 «does not exist».
+    # Se contó como fallo y el reintento lo habría publicado dos veces.
+    clock = _reloj(monkeypatch)
+    publicado = {"status": {"video_status": "ready", "publishing_phase": {"publish_status": "published"}}}
+    get = Mock(side_effect=[meta.MetaError(NO_EXISTE), meta.MetaError(NO_EXISTE), publicado])
+    monkeypatch.setattr(meta, "graph_get", get)
+    meta.esperar_fb_publicado("video", "token")
+    assert get.call_count == 3 and clock[0] == 20
+
+
+def test_fb_no_existe_persistente_falla_al_vencer_la_gracia(monkeypatch):
+    clock = _reloj(monkeypatch)
+    monkeypatch.setattr(meta, "graph_get", Mock(side_effect=meta.MetaError(NO_EXISTE)))
+    with pytest.raises(meta.MetaError, match="does not exist"):
+        meta.esperar_fb_publicado("video", "token")
+    assert clock[0] == meta.GRACIA_NO_EXISTE
+
+
+def test_fb_otro_error_de_status_falla_enseguida(monkeypatch):
+    clock = _reloj(monkeypatch)
+    get = Mock(side_effect=meta.MetaError("http 400 graph 190: Error validating access token"))
+    monkeypatch.setattr(meta, "graph_get", get)
+    with pytest.raises(meta.MetaError, match="graph 190"):
+        meta.esperar_fb_publicado("video", "token")
+    assert get.call_count == 1 and clock[0] == 0
