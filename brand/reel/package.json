@@ -6,15 +6,15 @@
     "render": "remotion render Reel1 out/reel-1.mp4 --codec h264 --crf 18"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.540",
-    "@remotion/fonts": "4.0.540",
-    "@remotion/google-fonts": "4.0.540",
-    "@remotion/layout-utils": "4.0.540",
-    "@remotion/media": "4.0.540",
-    "@remotion/transitions": "4.0.540",
+    "@remotion/cli": "4.0.549",
+    "@remotion/fonts": "4.0.549",
+    "@remotion/google-fonts": "4.0.549",
+    "@remotion/layout-utils": "4.0.549",
+    "@remotion/media": "4.0.549",
+    "@remotion/transitions": "4.0.549",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "remotion": "4.0.540"
+    "remotion": "4.0.549"
   },
   "devDependencies": {
     "@types/react": "19.1.0",
