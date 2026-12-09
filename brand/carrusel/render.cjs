@@ -49,8 +49,8 @@ body{position:relative;padding:72px;display:flex;flex-direction:column}
 const page = (w, h, body) => `<!doctype html><html><head><meta charset="utf-8"><style>${css(w, h)}</style></head><body>${body}</body></html>`;
 
 const portada = () => page(1080, 1350, `
-<div class="t" style="font-size:120px;margin-top:40px">¿Amazon o<br>Mercado<br>Libre?</div>
-<div style="font:700 44px/1.2 A;margin-top:40px;max-width:820px">${D.productos.length} productos con los dos precios de hoy</div>
+<div class="t" style="font-size:120px;margin-top:40px">${D.titulo || "¿Amazon o<br>Mercado<br>Libre?"}</div>
+<div style="font:700 44px/1.2 A;margin-top:40px;max-width:820px">${esc(D.subtitulo || `${D.productos.length} productos con los dos precios de hoy`)}</div>
 <div style="flex:1;position:relative;margin-top:30px">${D.productos.map((p, i) =>
   `<img src="${foto(p.slug)}" style="position:absolute;bottom:0;left:${i * 17.5 - 2}%;width:34%;height:95%;object-fit:contain;transform:rotate(${(i - 2) * 5}deg);filter:drop-shadow(0 16px 24px rgba(0,0,0,.6))">`).join("")}</div>
 <div class="foot" style="font-size:30px">Precios del ${D.fecha} · deslizá</div>`);
@@ -64,6 +64,7 @@ const producto = (p, i) => {
 <div class="ph"><img src="${foto(p.slug)}"></div>
 <div class="rows">${row("ml", "Mercado Libre", ars(p.ml), "")}${row("amazon", "Traerlo de Amazon", "~" + ars(p.az), "estimado puesto en tu casa")}</div>
 <div class="ah">Ahorrás ~${ars(p.ahorro)}</div>
+${p.entrega ? `<div style="font:700 30px A;color:#6ec6f0;margin-top:10px">${esc(p.entrega)}</div>` : ""}
 <div class="foot">Precios del ${D.fecha} · ${D.link}</div>`);
 };
 

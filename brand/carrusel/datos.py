@@ -38,7 +38,15 @@ for p in out:
     p['foto'] = f"fotos/{p['slug']}.png"
     print(f"foto {p['slug']}: {'fondo recortado' if recortada else 'ya era transparente'}")
 fecha = datetime.date.fromisoformat(hoy).strftime('%d/%m')
-(d / 'datos.json').write_text(json.dumps(dict(fecha=fecha, total=len(ps), link='ofertas.knunet.com', productos=out),
+# 09/12: carrusel con tema (CARRUSEL_TITULO admite <br>, CARRUSEL_SUBTITULO) y entrega por producto
+# (CARRUSEL_ENTREGA = JSON {slug: texto}); la entrega sale del relevamiento de Amazon de hoy, nunca de una fecha genérica.
+import os
+entregas = json.loads(os.environ.get('CARRUSEL_ENTREGA') or '{}')
+for p in out:
+    if entregas.get(p['slug']):
+        p['entrega'] = entregas[p['slug']]
+extra = {k: os.environ[f'CARRUSEL_{k.upper()}'] for k in ('titulo', 'subtitulo') if os.environ.get(f'CARRUSEL_{k.upper()}')}
+(d / 'datos.json').write_text(json.dumps(dict(fecha=fecha, total=len(ps), link='ofertas.knunet.com', productos=out, **extra),
                                          ensure_ascii=False, indent=2), encoding='utf-8')
 for p in out:
     print(f"{p['slug']:32} ML {p['ml']:>9} AZ ~{p['az']:>9} gana {p['gana']:6} ahorro {p['ahorro']}")
