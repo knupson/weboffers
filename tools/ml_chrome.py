@@ -417,6 +417,12 @@ async def main(cids):
         pendientes = [c for c in cids if c not in items]
         if not pendientes:
             break
+        if reconexion and time.monotonic() - INICIO >= TOPE:
+            # Sin otra sesión pasado el TOPE: Chrome congelado puede tardar 40 s por intento y el KILL llega a los 90 s.
+            print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ML_CHROME_TOPE {TOPE:.0f} s; quedan {len(pendientes)} sin leer",
+                  file=sys.stderr, flush=True)
+            codigo = 3
+            break
         try:
             await sesion(pendientes, items)
             break
@@ -434,7 +440,9 @@ async def main(cids):
                 break
             print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ML_CHROME_RECONEXION intento={reconexion + 1}/{RECONEXIONES} "
                   f"pendientes={len(pendientes)} motivo={type(exc).__name__}: {str(exc)[:120]}", file=sys.stderr, flush=True)
-            await asyncio.sleep(ESPERA_RECONEXION)
+            # 09/12: misma espera creciente que envio_ar_chrome (20, 80 y 180 s) por las congeladas de Chrome del backup,
+            # pero nunca más allá del TOPE: los 90 s entre el TOPE y el KILL son para imprimir lo leído (si no, se pierde todo).
+            await asyncio.sleep(min(ESPERA_RECONEXION * (reconexion + 1) ** 2, max(0.0, TOPE - (time.monotonic() - INICIO))))
     if codigo == 1:
         for cid in cids:
             if cid not in items or not items[cid].get("leido"):

@@ -172,7 +172,13 @@ class Cdp:
         if session:
             msg["sessionId"] = session
         await self.ws.send(json.dumps(msg))
-        r = await asyncio.wait_for(fut, timeout)
+        # 09/12: el log de las 03:36 decía sólo «TimeoutError:»; ahora dice qué método no respondió (igual que ml_chrome).
+        try:
+            r = await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"CDP {method} sin respuesta en {timeout}s") from exc
+        finally:
+            self.pend.pop(msg["id"], None)
         if "error" in r:
             raise RuntimeError(f"{method}: {r['error']}")
         return r.get("result", {})
@@ -322,7 +328,9 @@ async def main(asins):
             quedan = sum("leido" not in items.get(a, {}) for a in asins)
             print(f"{datetime.now(ART):%Y-%m-%d %H:%M:%S} ENVIO_AR_CHROME_RECONEXION intento={reconexion + 1}/{RECONEXIONES} "
                   f"pendientes={quedan} motivo={type(exc).__name__}: {str(exc)[:120]}", file=sys.stderr, flush=True)
-            await asyncio.sleep(ESPERA_RECONEXION)
+            # 09/12: Chrome se congela mientras el backup de la VM (03:00) escribe en el mismo disco que /data; los 3
+            # intentos cada 20 s se agotaron en 6 min (03:30-03:36). Espera creciente: 20, 80 y 180 s.
+            await asyncio.sleep(ESPERA_RECONEXION * (reconexion + 1) ** 2)
     print(json.dumps({"generado": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "segundos": round(time.time() - inicio),
                       "items": items}, ensure_ascii=False))
 

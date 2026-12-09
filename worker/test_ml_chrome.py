@@ -220,6 +220,29 @@ def test_reconexiones_agotadas_marcan_pendientes(monkeypatch, capsys):
         assert fecha.microsecond == 0
 
 
+def test_reconexion_no_duerme_pasado_el_tope_e_imprime_lo_leido(monkeypatch, capsys):
+    # 09/12: la espera creciente (20/80/180 s) no puede comerse los 90 s entre el TOPE y el KILL externo.
+    import asyncio
+    sesiones = []
+
+    async def falla(cids, items):
+        sesiones.append(list(cids))
+        items["MLA1"] = {"results": [], "motivo": "ok", "paginas": 1, "leido": "x"}
+        raise TimeoutError("CDP Target.createTarget sin respuesta en 30s")
+
+    monkeypatch.setattr(ml_chrome, "sesion", falla)
+    monkeypatch.setattr(ml_chrome, "ESPERA_RECONEXION", 1000)
+    monkeypatch.setattr(ml_chrome, "TOPE", 0.05)
+    monkeypatch.setattr(ml_chrome, "INICIO", ml_chrome.time.monotonic())
+    inicio = ml_chrome.time.monotonic()
+    assert asyncio.run(ml_chrome.main(["MLA1", "MLA2"])) == 3
+    assert ml_chrome.time.monotonic() - inicio < 5
+    assert len(sesiones) == 1
+    salida = capsys.readouterr()
+    assert json.loads(salida.out)["items"]["MLA1"]["motivo"] == "ok"
+    assert "ML_CHROME_TOPE" in salida.err
+
+
 def test_timeout_catalogo_conserva_leido(monkeypatch):
     import asyncio
     from datetime import datetime
