@@ -87,6 +87,43 @@ def test_sin_lectura_desconocida_conserva_comportamiento(tmp_path, monkeypatch, 
         assert "PUBLICACION_SIN_LECTURA_DESCONOCIDA" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("fecha_prices,esperado", [
+    ("2026-12-10", {"reloj": "amazon_fuera_de_rango", "caro": "sin_precio_amazon_hoy",
+                    "envio": "ml_presente", "leido": "ml_presente", "pagado": "envia_ar"}),
+    ("2026-12-09", {"reloj": "ml_presente", "caro": "ml_presente",
+                    "envio": "ml_presente", "leido": "ml_presente", "pagado": "envia_ar"}),
+])
+def test_ml_salteado_por_amazon_registra_el_motivo_de_amazon(tmp_path, monkeypatch, capsys,
+                                                              fecha_prices, esperado):
+    """10/12: bulova (USD 500) y osprey (USD 99.95) salieron con motivo=ml_presente, pero ML no se consultó
+    por amazon_fuera_de_rango. El motivo sale del «skipped» de ml-prices.json de hoy, sólo para Amazon."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import actualizar_publicacion as cli
+
+    today = "2026-12-10"
+    monkeypatch.setenv("PUBLICACION_MODO", "verificacion")
+    monkeypatch.setenv("CATALOG_PATH", str(tmp_path / "catalog.json"))
+    (tmp_path / "catalog.json").write_text("[]", encoding="utf-8")
+    state = {s: entrada() for s in esperado}
+    state.update({f"sano{i}": entrada() for i in range(len(esperado))})
+    (tmp_path / "publicacion.json").write_text(json.dumps(state), encoding="utf-8")
+    (tmp_path / "ml-prices.json").write_text(json.dumps({
+        "date": fecha_prices, "failed": [],
+        "skipped": {"reloj": "amazon_fuera_de_rango", "caro": "sin_precio_amazon_hoy",
+                    "envio": "sin_oferta_ar_chrome", "pagado": "envio_pago_chrome"}}), encoding="utf-8")
+    texto = "\n".join([
+        *(producto(s, "FILTRADO", "ml_presente") for s in ("reloj", "caro", "envio", "leido")),
+        producto("pagado", "FILTRADO", "envia_ar"),
+        *(producto(f"sano{i}") for i in range(len(esperado))),
+    ])
+    nuevo, cuentas = cli.actualizar(texto, tmp_path, today)
+    assert {s: nuevo[s]["motivo"] for s in esperado} == esperado
+    assert cuentas["salieron"] == len(esperado)
+    out = capsys.readouterr().out
+    for slug, motivo in esperado.items():
+        assert f"PUBLICACION_CAMBIO {slug} publicado->republicacion motivo={motivo}\n" in out
+
+
 def test_estado_corrupto_no_se_pisa(tmp_path):
     path = tmp_path / "publicacion.json"
     original = b'{"historia":'

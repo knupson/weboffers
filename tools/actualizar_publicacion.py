@@ -55,6 +55,25 @@ def _sin_lectura(output, today):
         return frozenset()
 
 
+SALTEOS_AMAZON = frozenset({"amazon_fuera_de_rango", "sin_precio_amazon_hoy"})
+
+
+def _motivo_real(desglose, output, today):
+    """10/12: ML no consulta un producto que ya falló en Amazon (ml_prices.motivo_salteo_ml) y el desglose
+    marca primero ml_presente. Si el «skipped» de ml-prices.json de hoy dice que fue por Amazon, ese es el motivo."""
+    try:
+        prices = json.loads((output / "ml-prices.json").read_text(encoding="utf-8"))
+        salteos = prices.get("skipped") if isinstance(prices, dict) and prices.get("date") == today else None
+    except (OSError, ValueError):
+        salteos = None
+    if not isinstance(salteos, dict):
+        return desglose
+    return {slug: ((resultado, salteos[slug], asin)
+                   if resultado == "FILTRADO" and motivo.startswith("ml_") and salteos.get(slug) in SALTEOS_AMAZON
+                   else (resultado, motivo, asin))
+            for slug, (resultado, motivo, asin) in desglose.items()}
+
+
 def actualizar(texto, output, today=None):
     """Lee y guarda bajo el mismo lock que la confirmación de altas."""
     desglose = publicacion.parse_desglose(texto)
@@ -62,6 +81,7 @@ def actualizar(texto, output, today=None):
         raise ValueError("El desglose no tiene ninguna línea PRODUCTO válida; el estado queda igual.")
     output = Path(output)
     today = today or datetime.now(publicacion.ART).date().isoformat()
+    desglose = _motivo_real(desglose, output, today)
 
     def operation():
         estado = publicacion.cargar(output)
