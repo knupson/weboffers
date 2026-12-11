@@ -7,6 +7,7 @@ producto de USD 96 (fuera del rango 100-400 del sitio).
 Corre DENTRO del worker, leído por stdin (no hace falta instalarlo en la VM):
     ssh docker 'docker exec -i -w /app franquicia400-weboffers-worker-1 python - search query=monitor min_price=100 max_price=400 sort=best_sellers condition=new' < tools/probar_scraper.py
     ssh docker 'docker exec -i -w /app franquicia400-weboffers-worker-1 python - products/details product=B08GTYFC37' < tools/probar_scraper.py
+    (agregar ficha=1 a products/details imprime también la ficha técnica: modelo, MPN, UPC, voltaje)
 
 Reglas que aplica solo:
 - Siempre imprime HTTP, segundos y, si falla, el cuerpo completo del error.
@@ -85,6 +86,7 @@ def main(argv):
     endpoint = argv[0].strip("/")
     params = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
     params.setdefault("country", "US")
+    ficha = params.pop("ficha", "") == "1"
     ya = catalogo_asins()
     vistos = leer_vistos()
     pedidos = [x for k in ("product", "products") for x in params.get(k, "").split(",") if x]
@@ -137,6 +139,10 @@ def main(argv):
             log(f"AVISO: precio {p} sin confirmación dentro de USD {MIN_USD}-{MAX_USD}.")
         log("envío:", json.dumps(d.get("delivery"), ensure_ascii=False))
         log("vendedor:", json.dumps(d.get("buybox"), ensure_ascii=False))
+        if ficha:
+            # Para revisar pares dudosos: modelo, MPN, UPC, voltaje, conectividad.
+            sueltos = {"images", "reviews", "videos", "delivery", "buybox", "related_products", "description_images"}
+            log("ficha:", json.dumps({k: v for k, v in d.items() if k not in sueltos}, ensure_ascii=False)[:12000])
         return 0
 
     log(json.dumps(d, ensure_ascii=False))
