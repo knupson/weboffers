@@ -140,6 +140,17 @@ def chrome_results(catalog_id, output_dir=None, today=None):
     return entry["results"]
 
 
+def es_sin_items(exc):
+    """True si la «falla» es la respuesta real de ML leída por Chrome: el catálogo hoy no tiene ofertas (12/12)."""
+    return isinstance(exc, ValueError) and str(exc) == "ml_chrome_sin_items"
+
+
+def _falla(exc):
+    """Tipo y mensaje de una consulta fallida, para que el log diga qué pasó y no sólo «ValueError»."""
+    detalle = str(exc).strip()
+    return f"{type(exc).__name__}: {detalle}" if detalle else type(exc).__name__
+
+
 def _chrome_leyo(product, output_dir, today):
     """True si la lectura de Chrome de hoy tiene ofertas para el catálogo de este producto."""
     try:
@@ -443,6 +454,9 @@ def maybe_refresh(catalog, prices_path, amazon_prices_path, mep, now, eur_usd=No
     absent = list(previous.get("absent") or []) if retry or fusionar else []
     propios = {p["slug"] for p in catalog}
     failed = [s for s in (previous.get("failed") or []) if s not in propios] if fusionar else []
+    # 12/12: los «sin_items» siguen en failed (sin precio de hoy no se publican, igual que antes) pero se anotan aparte
+    # para que el log y refresh_ahora no los cuenten como consultas que no se pudieron leer.
+    sin_items = {s for s in (previous.get("sinItems") or []) if s not in propios} if fusionar else set()
     variant_conflict = [s for s in (previous.get("variantConflict") or []) if s not in propios] if fusionar else []
     if fusionar:
         salteos = {**{s: m for s, m in (previous.get("skipped") or {}).items() if s not in propios}, **salteos}
@@ -521,8 +535,13 @@ def maybe_refresh(catalog, prices_path, amazon_prices_path, mep, now, eur_usd=No
         elif estado == "failed":
             failed.append(slug)
             fallaron.append(product)
-            print(ml_line(product, "failed", reason=f"consulta_{type(resultado).__name__}"), flush=True)
-            print(f"Mercado Libre: no se pudo consultar {slug} ({type(resultado).__name__}); se omite.", flush=True)
+            if es_sin_items(resultado):
+                sin_items.add(slug)
+                print(ml_line(product, "failed", reason="sin_items"), flush=True)
+                print(f"Mercado Libre: {slug} sin ofertas en ML (sin_items); no se publica hoy.", flush=True)
+            else:
+                print(ml_line(product, "failed", reason=f"consulta_{type(resultado).__name__}"), flush=True)
+                print(f"Mercado Libre: no se pudo consultar {slug} ({_falla(resultado)}); se omite.", flush=True)
         else:
             items[slug] = resultado
             anotar(slug, "ok", resultado)
@@ -538,8 +557,14 @@ def maybe_refresh(catalog, prices_path, amazon_prices_path, mep, now, eur_usd=No
             slug = product["slug"]
             estado, resultado = consultar(product, (product.get("ml") or {}).get("catalogId"))
             if estado == "failed":
-                print(ml_line(product, "failed", reason=f"reintento_{type(resultado).__name__}"), flush=True)
+                if es_sin_items(resultado):
+                    sin_items.add(slug)
+                    print(ml_line(product, "failed", reason="reintento_sin_items"), flush=True)
+                else:
+                    sin_items.discard(slug)
+                    print(ml_line(product, "failed", reason=f"reintento_{type(resultado).__name__}"), flush=True)
             else:
+                sin_items.discard(slug)
                 failed.remove(slug)
                 if estado == "ok":
                     items[slug] = resultado
@@ -553,7 +578,8 @@ def maybe_refresh(catalog, prices_path, amazon_prices_path, mep, now, eur_usd=No
     # no lo tome como corrida entera (y la verificación del día no lo dé por hecho).
     parcial = (modo == "alta" and not fusionar) or (fusionar and previous.get("completo") is False)
     publish.write_atomic(prices_path, {"generatedAt": now.isoformat(), "date": today, "slot": slot, "items": items,
-                                       "absent": absent, "failed": failed, "variantConflict": variant_conflict,
+                                       "absent": absent, "failed": failed,
+                                       "sinItems": [s for s in failed if s in sin_items], "variantConflict": variant_conflict,
                                        "skipped": salteos, "attempts": attempts, "attemptHour": local.hour,
                                        **({"completo": False} if parcial else {})})
     print(f"Mercado Libre: precios actualizados, productos={len(items)}.", flush=True)

@@ -60,6 +60,14 @@ def main(paso):
                       f"{', '.join(heredadas)}", flush=True)
             failed = [s for s in failed if s not in heredadas]
         if paso == "ml" and failed:
+            # 12/12: «sin_items» es la respuesta real de ML (Chrome leyó el catálogo sin ofertas), no una consulta sin
+            # leer: no se publica igual, pero no cuenta para el tope del 10 % ni para «corrida incompleta» del vigía.
+            sin_items = [s for s in failed if s in set(data.get("sinItems") or [])]
+            if sin_items:
+                print(f"ML_SIN_ITEMS {len(sin_items)} sin ofertas en Mercado Libre ({', '.join(sin_items)}); "
+                      f"no se publican hoy.", flush=True)
+            failed = [s for s in failed if s not in sin_items]
+        if paso == "ml" and failed:
             # F-20: una consulta de ML sin precio no deja un archivo inválido (el producto no se publica, la regla 1 se
             # cumple) y ya se reintentó dentro del paso (F-21). Una falla aislada no hace fallar el paso, porque eso frena
             # el deploy de las altas confirmadas; la alarma queda en el log con «corrida incompleta» (la ve el vigía).

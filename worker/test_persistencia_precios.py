@@ -323,6 +323,31 @@ def test_ml_si_el_reintento_tambien_falla_queda_en_failed(tmp_path, monkeypatch)
     assert diario.leer(diario.ruta(prices, HOY)) == []  # lo fallido no se anota como hecho
 
 
+def test_ml_sin_items_real_se_registra_como_sin_items_y_no_como_consulta_fallida(tmp_path, monkeypatch, capsys):
+    # 12/12: Chrome leyó «sin_items» (ML sin ofertas) y el log decía «no se pudo consultar … (ValueError)»; el vigía
+    # lo contaba como falla de lectura.
+    monkeypatch.setenv("PUBLICACION_MODO", "alta")
+    amazon_de_hoy(tmp_path, ["a", "b"])
+
+    def items(catalog_id):
+        if catalog_id == "MLAa":
+            raise ValueError("ml_chrome_sin_items")
+        raise ValueError("ml_chrome_chrome_falla")
+
+    monkeypatch.setattr(ml_prices, "fetch_items", items)
+    monkeypatch.setattr(ml_prices, "RETRY_WAIT_SECONDS", 0)
+    prices = tmp_path / "ml-prices.json"
+    ml_prices.maybe_refresh(catalogo_ml("a", "b"), prices, tmp_path / "amazon-prices.json", 1000.0, AFTER_SEVEN)
+    out = capsys.readouterr().out
+    saved = json.loads(prices.read_text())
+    assert saved["failed"] == ["a", "b"]  # sigue sin precio de hoy: no se publica (regla 1)
+    assert saved["sinItems"] == ["a"]
+    assert "slug=a " in out and "motivo=sin_items" in out and "motivo=reintento_sin_items" in out
+    assert "Mercado Libre: a sin ofertas en ML (sin_items); no se publica hoy." in out
+    assert "no se pudo consultar a " not in out
+    assert "no se pudo consultar b (ValueError: ml_chrome_chrome_falla)" in out
+
+
 # ----------------------------------------------------------------------------------------- F-15 ML
 
 def test_ml_alta_sin_archivo_de_hoy_marca_parcial_y_la_verificacion_lo_rehace(tmp_path, monkeypatch):

@@ -47,7 +47,7 @@ def test_write_atomic_sigue_sin_dejar_temporales_en_el_camino_feliz(tmp_path):
 
 # ----------------------------------------------------------------------------------------- F-20 ML con fallas aisladas
 
-def correr_ml(tmp_path, monkeypatch, items, failed):
+def correr_ml(tmp_path, monkeypatch, items, failed, sin_items=0):
     monkeypatch.setenv("OUTPUT_PATH", str(tmp_path / "offers.json"))
     monkeypatch.setenv("AMAZON_PRICES_PATH", str(tmp_path / "amazon-prices.json"))
     monkeypatch.setenv("ML_PRICES_PATH", str(tmp_path / "ml-prices.json"))
@@ -57,7 +57,8 @@ def correr_ml(tmp_path, monkeypatch, items, failed):
     def refresh(catalog, target, *args, **kwargs):
         target.write_text(json.dumps({"date": datetime.now(worker.ml_prices.ART).date().isoformat(),
                                       "items": {f"p{n}": {"price": 1} for n in range(items)},
-                                      "failed": [f"f{n}" for n in range(failed)]}))
+                                      "failed": [f"f{n}" for n in range(failed)],
+                                      "sinItems": [f"f{n}" for n in range(sin_items)]}))
 
     monkeypatch.setattr(worker.ml_prices, "maybe_refresh", refresh)
     with monkeypatch.context() as streams:
@@ -73,6 +74,24 @@ def test_una_falla_aislada_de_ml_no_hace_fallar_el_paso_pero_deja_la_alarma_en_e
     import re
     from tools import vigia_franquicia
     assert vigia_franquicia.MARCAS_FALLA.search(log)  # el vigía la levanta aunque el paso figure ok
+
+
+def test_sin_items_reales_de_ml_no_son_corrida_incompleta_ni_cuentan_para_el_tope(tmp_path, monkeypatch):
+    # 12/12: lacie, versace y elgato dieron «sin_items» (ML sin ofertas, respuesta real) y el log los contó como
+    # consultas fallidas; 3 de 13 = 23 % habría hecho fallar el paso aunque Chrome leyó las tres páginas.
+    assert correr_ml(tmp_path, monkeypatch, items=10, failed=3, sin_items=3) == 0
+    log = next((tmp_path / "logs").glob("worker-*.log")).read_text(encoding="utf-8")
+    assert "ML_SIN_ITEMS 3 sin ofertas en Mercado Libre (f0, f1, f2); no se publican hoy." in log
+    assert "corrida incompleta" not in log
+    from tools import vigia_franquicia
+    assert not vigia_franquicia.MARCAS_FALLA.search(log)
+
+
+def test_sin_items_y_fallas_de_lectura_mezcladas_solo_cuentan_las_de_lectura(tmp_path, monkeypatch):
+    assert correr_ml(tmp_path, monkeypatch, items=19, failed=3, sin_items=2) == 0  # 1 de lectura en 20
+    log = next((tmp_path / "logs").glob("worker-*.log")).read_text(encoding="utf-8")
+    assert "ML corrida incompleta: 1 de 20 consultas sin precio de hoy (f2)" in log
+    assert "ML_SIN_ITEMS 2 sin ofertas en Mercado Libre (f0, f1)" in log
 
 
 def test_muchas_fallas_de_ml_siguen_haciendo_fallar_el_paso(tmp_path, monkeypatch):
