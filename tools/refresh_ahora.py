@@ -63,6 +63,13 @@ def main(paso):
             # 12/12: «sin_items» es la respuesta real de ML (Chrome leyó el catálogo sin ofertas), no una consulta sin
             # leer: no se publica igual, pero no cuenta para el tope del 10 % ni para «corrida incompleta» del vigía.
             sin_items = [s for s in failed if s in set(data.get("sinItems") or [])]
+            # Revisor 12/12: una página mal leída sin ofertas renderizadas también da «sin_items» (tools/ml_chrome.py:109).
+            # Uno suelto es respuesta real; un lote grande frena el paso igual que antes.
+            total = len(data["items"]) + len(failed)
+            if len(sin_items) * 10 > total:
+                print(f"ML_SIN_ITEMS_MASIVO {len(sin_items)} de {total} sin ofertas en Mercado Libre "
+                      f"({', '.join(sin_items)}); puede ser Chrome leyendo mal.", flush=True)
+                raise RuntimeError(f"sin_items masivo: {', '.join(sin_items)}")
             if sin_items:
                 print(f"ML_SIN_ITEMS {len(sin_items)} sin ofertas en Mercado Libre ({', '.join(sin_items)}); "
                       f"no se publican hoy.", flush=True)

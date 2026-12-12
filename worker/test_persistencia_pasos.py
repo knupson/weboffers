@@ -78,13 +78,21 @@ def test_una_falla_aislada_de_ml_no_hace_fallar_el_paso_pero_deja_la_alarma_en_e
 
 def test_sin_items_reales_de_ml_no_son_corrida_incompleta_ni_cuentan_para_el_tope(tmp_path, monkeypatch):
     # 12/12: lacie, versace y elgato dieron «sin_items» (ML sin ofertas, respuesta real) y el log los contó como
-    # consultas fallidas; 3 de 13 = 23 % habría hecho fallar el paso aunque Chrome leyó las tres páginas.
-    assert correr_ml(tmp_path, monkeypatch, items=10, failed=3, sin_items=3) == 0
+    # consultas fallidas. Sueltos (3 de 43) son respuesta real: ni «corrida incompleta» ni alarma del vigía.
+    assert correr_ml(tmp_path, monkeypatch, items=40, failed=3, sin_items=3) == 0
     log = next((tmp_path / "logs").glob("worker-*.log")).read_text(encoding="utf-8")
     assert "ML_SIN_ITEMS 3 sin ofertas en Mercado Libre (f0, f1, f2); no se publican hoy." in log
     assert "corrida incompleta" not in log
     from tools import vigia_franquicia
     assert not vigia_franquicia.MARCAS_FALLA.search(log)
+
+
+def test_muchos_sin_items_juntos_siguen_frenando_el_paso(tmp_path, monkeypatch):
+    # Revisor 12/12: una página mal leída sin ofertas renderizadas también da «sin_items» (tools/ml_chrome.py:109);
+    # un lote grande no puede pasar mudo.
+    assert correr_ml(tmp_path, monkeypatch, items=10, failed=5, sin_items=5) == 1  # 5 de 15 = 33 %
+    log = next((tmp_path / "logs").glob("worker-*.log")).read_text(encoding="utf-8")
+    assert "ML_SIN_ITEMS_MASIVO 5 de 15" in log
 
 
 def test_sin_items_y_fallas_de_lectura_mezcladas_solo_cuentan_las_de_lectura(tmp_path, monkeypatch):
