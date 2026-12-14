@@ -54,6 +54,7 @@ def test_categoria_ml_por_subcadena_sin_cambios():
     # 04/12 (Alejandro aprobó los pares): fallaban con sin_categoria en la revisión de dudosos.
     ("MLA-RAM_MEMORY_MODULES", "Componentes"),               # Corsair CMK16GX4M2E3200C16 (MLA22251726)
     ("MLA-POWER_GRINDERS", "Herramientas"),                  # DeWalt DCG413B (MLA14033351)
+    ("MLA-CLAMP_METERS", "Herramientas"),                    # 14/12: Fluke 302+ 400A (MLA21090756)
 ])
 def test_dominios_exactos_del_12_11(domain, expected):
     assert categoria_ml_exacta(domain) == expected
