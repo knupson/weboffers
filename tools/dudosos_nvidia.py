@@ -21,7 +21,9 @@ import revisar_altas
 from alta_state import read_json
 from publish import write_atomic
 
-MODELOS = ("mistralai/mistral-large-4-1t-a52b", "minimaxai/minimax-m3.1-flash")
+# 15/12: NVIDIA retiró mistral-large-4-1t-a52b (HTTP 410). Qwen acertó 20 de 22 pares ya decididos, mediana 3,9 s;
+# aprobó de más el Fluke T6-600 (con estuche en ML, solo en Amazon). Elegido por Alejandro.
+MODELOS = ("qwen/qwen4-35b-a3b", "minimaxai/minimax-m3.1-flash")
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # 12/11: el paso cortaba a los 5400 s con 39 de 65 pares: un par a la vez y los dos votos en serie
 # (Mistral 101 s de media, Minimax 34 s; 136 s por par). Ahora los votos de un par van en paralelo y se
