@@ -122,13 +122,16 @@ def tension_red(texto) -> set[str]:
 
 
 def _tension_lado(lado) -> set[str]:
-    """La del atributo de voltaje; si no lo hay o no es de red, la del título."""
+    """La del atributo de voltaje; si no lo hay o no es de red, la del título. Un título universal (100-240 V) manda."""
     lado = lado or {}
+    titulo = tension_red(lado.get("titulo"))
+    if len(titulo) == 2:
+        return titulo
     atributos = {str(k).upper().replace(" ", "_"): v for k, v in (lado.get("atributos") or {}).items()}
     for clave in _CLAVES_TENSION:
         if redes := tension_red(atributos.get(clave)):
             return redes
-    return tension_red(lado.get("titulo"))
+    return titulo
 
 
 def control_voltaje(proof) -> tuple[str | None, str]:
@@ -140,7 +143,7 @@ def control_voltaje(proof) -> tuple[str | None, str]:
     if amazon and ml and not amazon & ml:
         return "rechazar", f"Amazon declara {nombre[min(amazon)]} y Mercado Libre {nombre[min(ml)]}"
     if ml == {"220"} and not amazon:
-        return "no_aprobar", "Mercado Libre declara 220/230 V y Amazon no informa voltaje"
+        return "no_aprobar", "Mercado Libre declara 220/230 V y Amazon no informa voltaje de red"
     return None, ""
 
 

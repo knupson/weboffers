@@ -484,3 +484,16 @@ def test_un_rechazo_por_voltaje_no_tapa_una_caida_total_de_nvidia(tmp_path, monk
         "name": "Cortadora", "attributes": [{"id": "VOLTAGE", "value_name": "220V"}]})
     monkeypatch.setattr(d.revisar_altas, "review", Mock(return_value=0))
     assert d.run(tmp_path / "catalog.json", tmp_path, post=Mock(side_effect=requests.ConnectionError())) == 1
+
+
+@pytest.mark.parametrize("titulo, voltaje, esperado", [
+    ("Weller 70 Watt Digital Soldering Station | WE1010NA", "120 Volts", "rechazar"),
+    ("Clipper", "220 Volts", None), ("Clipper", "120/240 Volts", None),
+    ("Cargador 100-240V", "120 Volts", None),  # el título aclara que es universal: no se rechaza por el atributo
+    ("Taladro", "20 Volts", "no_aprobar"),
+])
+def test_voltaje_de_la_ficha_que_llega_con_los_identificadores(titulo, voltaje, esperado):
+    row = {"asin": "A", "catalogId": "MLA1", "amazonTitle": titulo, "amazonIds": {"voltage": voltaje}}
+    proof = d.evidencia(row, {}, {"name": "Producto", "attributes": [{"id": "VOLTAGE", "value_name": "220V"}]})
+    assert proof["amazon"]["atributos"]["voltage"] == voltaje  # los modelos también lo leen
+    assert d.control_voltaje(proof)[0] == esperado

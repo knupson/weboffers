@@ -315,6 +315,16 @@ def test_i4_identificador_fallido_conserva_par(tmp_path, payload):
     assert rows[0]["amazonIds"] == {} and "A" not in journal.resolved("ident")
 
 
+def test_voltaje_solo_no_cuenta_como_identificador(tmp_path, capsys):
+    # 16/12: el voltaje viaja con los identificadores para dudosos, pero no identifica un producto.
+    rows = [{"asin": "A"}]
+    journal = BuscarLog(tmp_path)
+    payload = {"A": {"identifiers": {"voltage": "120 Volts"}}}
+    assert ml.agregar_identificadores(rows, lambda asins: payload, journal=journal) == 0
+    assert rows[0]["amazonIds"] == {"voltage": "120 Volts"}
+    assert "IDENT asin=A estado=sin_identificadores" in capsys.readouterr().out
+
+
 def test_i6_todas_vacias_reintenta(tmp_path, monkeypatch):
     monkeypatch.setattr(ml, "mas_vendidos_ml", lambda *a, **kw: {"A": "pc"})
     visits = []

@@ -382,3 +382,15 @@ def test_handler_serializes_and_times_out_queue(monkeypatch):
     assert first._send_json.call_args.args[0] == 200
     second.do_GET()
     assert second._send_json.call_args.args[0] == 200
+
+
+@pytest.mark.parametrize("ficha, esperado", [
+    ({"details": {"voltage": "120 Volts"}}, "120 Volts"),
+    ({"details": {"input_voltage": "110 Volts"}}, "110 Volts"),
+    ({"details": {}, "overview": {"voltage": "120 Volts"}}, "120 Volts"),
+    ({"details": {"voltage": "20 Volts"}, "overview": {"input_voltage": "120 Volts"}}, "120 Volts"),
+    ({"details": {"battery_voltage": "18 Volts"}, "overview": None}, None),
+])
+def test_identificadores_conserva_el_voltaje_de_la_misma_ficha(ficha, esperado):
+    # 16/12 (Weller WE1010NA): la ficha ya se bajaba y el voltaje se descartaba; dudosos lo necesita.
+    assert ar_server.identificadores(ficha).get("voltage") == esperado

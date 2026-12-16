@@ -138,7 +138,7 @@ def agregar_identificadores(filas, consulta_ar=None, lote=5, journal=None):
                     journal.append("ident_error", asin, "error", reason)
                 continue
             ids[asin] = response[asin].get("identifiers") or {}
-            status = "ok" if ids[asin] else "sin_identificadores"
+            status = "ok" if ids[asin].keys() - {"voltage"} else "sin_identificadores"
             if journal:
                 journal.append("ident", asin, status, identifiers=ids[asin])
             line("IDENT", asin=asin, estado=status)
@@ -146,7 +146,7 @@ def agregar_identificadores(filas, consulta_ar=None, lote=5, journal=None):
             time.sleep(amazon_prices.PAUSE_SECONDS)
     for f in filas:
         f["amazonIds"] = ids.get(f["asin"], {})
-    return sum(bool(ids.get(asin)) for asin in asins)
+    return sum(bool(ids.get(asin, {}).keys() - {"voltage"}) for asin in asins)  # el voltaje no identifica
 
 
 def candidatos(existing_asins, catalog_ids_existentes, mep, get=None, failures=None, limite=None, state=None, output=None, journal=None, on_product=None, progress=None):

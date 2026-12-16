@@ -36,7 +36,11 @@ def identificadores(details):
     ids = details.get("identifiers") if isinstance(details, dict) else None
     ids = ids if isinstance(ids, dict) else {}
     extra = details.get("details") if isinstance(details, dict) and isinstance(details.get("details"), dict) else {}
-    return {k: str(v)[:300] for k, v in {"model_number": ids.get("model_number") or extra.get("model_number"),
+    vista = details.get("overview") if isinstance(details, dict) and isinstance(details.get("overview"), dict) else {}
+    # 16/12: el voltaje sale de esta misma página, sin otro pedido; lo usa el control de dudosos (tools/dudosos_nvidia.py).
+    voltaje = next((origen[k] for k in ("input_voltage", "voltage") for origen in (extra, vista) if origen.get(k)), None)
+    return {k: str(v)[:300] for k, v in {"voltage": voltaje,
+                                         "model_number": ids.get("model_number") or extra.get("model_number"),
                                          "upc": ids.get("upc") or extra.get("upc"),
                                          "gtin": ids.get("gtin") or extra.get("global_trade_identification_number"),
                                          "model_name": extra.get("model_name")}.items() if v}
