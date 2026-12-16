@@ -296,10 +296,27 @@ def test_invalido_registra_codigo_http_y_finish_reason():
     assert "finish_reason=length" in motivo and "completion_tokens=4000" in motivo and "razonamiento=11" in motivo
 
 
-def test_prompt_mantiene_el_criterio_original_y_los_votos_viejos_cuentan():
+def test_prompt_mantiene_ante_la_duda_rechaza_y_suma_voltaje():
     # Replay 12/11: el prompt laxo hizo que un modelo aprobara productos distintos; se mantiene «ante la duda, rechazá».
     assert "Si faltan datos para confirmar que es el mismo producto, rechazá" in d.PROMPT
-    assert d.PROMPT_VERSION == d.PROMPT_ORIGINAL  # votos guardados sin «prompt» siguen valiendo
+    # 16/12 (Weller WE1010NA): el cruce de voltaje es rechazo, no «detalle a chequear»; batería, pilas y USB, exceptuados.
+    assert "110/120 V y la otra 220/230 V" in d.PROMPT and "rechazá siempre" in d.PROMPT
+    assert "la ficha de Amazon no dice el voltaje, rechazá también" in d.PROMPT
+    assert "No apliques esto a aparatos a batería o pilas" in d.PROMPT and "USB" in d.PROMPT
+
+
+def test_votos_sin_prompt_guardado_son_del_criterio_anterior_y_no_cuentan(tmp_path, monkeypatch):
+    _cola(tmp_path, 1)
+    path = _previo(tmp_path, "B0:MLA0")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    for v in record["votos"]:
+        del v["prompt"]
+    path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(d.ml_prices, "get_json", lambda path: {"name": "Ficha"})
+    monkeypatch.setattr(d.revisar_altas, "review", Mock(return_value=0))
+    post = post_falso(voto())
+    d.run(tmp_path / "catalog.json", tmp_path, post=post)
+    assert post.call_count == 2
 
 
 def test_par_que_volvio_a_la_cola_despues_de_resolverse_se_vota_de_nuevo(tmp_path, monkeypatch):
@@ -344,3 +361,126 @@ def test_timeout_600_y_dos_pedidos_en_vuelo_por_defecto():
 def test_version_del_prompt_sale_del_texto():
     import hashlib
     assert d.PROMPT_VERSION == hashlib.sha256(d.PROMPT.encode()).hexdigest()[:12]
+
+
+# --- 16/12: control de voltaje en código (Weller WE1010NA: 120 V en Amazon, 220 V en ML; un voto lo aprobaba) ---
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("Andis 24675 UltraEdge 2-Speed Detachable Blade Clipper, 120V, Black", {"110"}),
+    ("For All Coats & Breeds - 120 Volts", {"110"}), ("AC120V/60Hz", {"110"}), ("110 V", {"110"}), ("115-volt", {"110"}),
+    ("220V", {"220"}), ("230 V", {"220"}), ("220-240V", {"220"}), ("220Vac", {"220"}), ("12/24/220V", {"220"}),
+    ("110V/220V", {"110", "220"}), ("100-240V", {"110", "220"}), ("100V a 240V", {"110", "220"}),
+    ("AC 100~240 V", {"110", "220"}), ("Bivolt", {"110", "220"}), ("110-120V", {"110"}),
+    # Revisor 16/12: coma pegada, «Vca» y rangos universales con otros extremos.
+    ("Charger 110V,220V Universal", {"110", "220"}), ("Clipper,120V", {"110"}), ("50/60Hz,120V", {"110"}),
+    ("Secador 220 Vca", {"220"}), ("220VCA", {"220"}), ("90-264V", {"110", "220"}), ("100-277V", {"110", "220"}),
+    ("125/250V", {"110"}), ("1,120V", set()),
+    # No son tensión de red (títulos reales de la cola).
+    ("DEWALT FLEXVOLT 120V MAX Miter Saw", set()),  # batería: nombre comercial, no red
+    ("DEWALT 20V MAX Cordless Impact Wrench", set()), ("Milwaukee 2962-20 M18 18V", set()), ("3V", set()),
+    ("Victron Energy SmartSolar MPPT Charge Controller 150V, 45A, 12/24/36/48V", set()),
+    ("Megger Digital Klein Tools Et600 Para Pruebas De Aislamiento De Hasta 1000v", set()),
+    ("DDR4 RAM 16GB CL16-20-20-38 1.35V", set()), ("Monitor 240 Hz", set()), ("Aspiradora 1200V 120 W", set()),
+    ("SteelSeries 220 Vengeance", set()), ("", set()), (None, set()),
+])
+def test_tension_de_red(texto, esperado):
+    assert d.tension_red(texto) == esperado
+
+
+def _par(titulo_amazon, voltaje_ml=None, titulo_ml="Producto", **amazon):
+    attrs = [{"id": "VOLTAGE", "value_name": voltaje_ml}] if voltaje_ml else []
+    return d.evidencia({"asin": "A", "catalogId": "MLA1", "amazonTitle": titulo_amazon}, amazon,
+                       {"name": titulo_ml, "attributes": attrs})
+
+
+@pytest.mark.parametrize("proof, esperado", [
+    (_par("Andis Clipper, 120V", "220V"), "rechazar"),
+    (_par("Clipper 220V", "110V"), "rechazar"),
+    (_par("Clipper 120V", titulo_ml="Cortadora 220v"), "rechazar"),  # ML lo dice sólo en el título
+    (_par("Weller WE1010NA", "220V", details={"voltage": "120 Volts"}), "rechazar"),  # dato de la ficha de Amazon
+    (_par("Weller 70 Watt Digital Soldering Station | WE1010NA", "220V"), "no_aprobar"),
+    (_par("Clipper 120V", "110V"), None),  # regla del 09/12: 110/120 V de los dos lados se publica
+    (_par("Cargador 100-240V", "220V"), None), (_par("Clipper 120V", "110V/220V"), None),
+    (_par("Clipper", "110V/220V"), None), (_par("Clipper 120V"), None),
+    (_par("DEWALT 20V MAX Angle Grinder", "20V"), None), (_par("Beats Pill", "3V"), None),
+    ({"par": "A:MLA1"}, None), ({}, None), (None, None),
+])
+def test_control_voltaje(proof, esperado):
+    assert d.control_voltaje(proof)[0] == esperado
+
+
+def _correr_voltaje(tmp_path, monkeypatch, titulo, post, review=0):
+    row = {"asin": "A", "catalogId": "MLA1", "amazonTitle": titulo}
+    (tmp_path / "altas-revision.json").write_text(json.dumps([row]), encoding="utf-8")
+    monkeypatch.setattr(d.ml_prices, "get_json", lambda path: {
+        "name": "Cortadora", "attributes": [{"id": "VOLTAGE", "value_name": "220V"}]})
+    revisar = Mock(return_value=review)
+    monkeypatch.setattr(d.revisar_altas, "review", revisar)
+    codigo = d.run(tmp_path / "catalog.json", tmp_path, post=post)
+    return codigo, revisar, json.loads(next((tmp_path / "dudosos").glob("*.json")).read_text(encoding="utf-8"))
+
+
+def test_cruce_de_voltaje_rechaza_sin_votar(tmp_path, monkeypatch, capsys):
+    post = Mock(side_effect=AssertionError("no hace falta votar"))
+    codigo, review, record = _correr_voltaje(tmp_path, monkeypatch, "Clipper 120V", post)
+    assert codigo == 0  # rechazar sin votos no es «ningún voto válido»
+    assert review.call_args.args[2:4] == ("rechazar", ["A:MLA1"]) and review.call_args.args[4].startswith("voltaje: ")
+    assert record["decision"] == "rechazar" and record["aplicada"] is True and record["control"] == "rechazar"
+    out = capsys.readouterr().out
+    assert "DUDOSO_VOLTAJE par=A:MLA1 control=rechazar" in out and "DUDOSO_PARA_ALEJANDRO" not in out
+    assert "rechazados=1 para_alejandro=0" in out and "sin_voto_valido=0" in out
+
+
+def test_cruce_de_voltaje_que_no_se_pudo_aplicar_se_reintenta(tmp_path, monkeypatch):
+    post = Mock(side_effect=AssertionError("no hace falta votar"))
+    _, _, record = _correr_voltaje(tmp_path, monkeypatch, "Clipper 120V", post, review=1)
+    assert record["aplicada"] is False and record["error"]
+    _, review, record = _correr_voltaje(tmp_path, monkeypatch, "Clipper 120V", post)
+    review.assert_called_once()
+    assert record["aplicada"] is True and "error" not in record
+
+
+def test_ml_220_y_amazon_sin_voltaje_no_se_aprueba_solo(tmp_path, monkeypatch, capsys):
+    _, review, record = _correr_voltaje(tmp_path, monkeypatch, "Weller WE1010NA", post_falso(voto()))
+    review.assert_not_called()
+    assert record["decision"] == "alejandro" and record["control"] == "no_aprobar" and len(record["votos"]) == 2
+    out = capsys.readouterr().out
+    assert "DUDOSO_VOLTAJE par=A:MLA1 control=no_aprobar" in out and "DUDOSO_PARA_ALEJANDRO par=A:MLA1" in out
+
+
+def test_ml_220_y_amazon_sin_voltaje_si_los_dos_rechazan_se_rechaza(tmp_path, monkeypatch):
+    _, review, record = _correr_voltaje(tmp_path, monkeypatch, "Weller WE1010NA", post_falso(voto("rechazar", "Falta voltaje")))
+    assert record["decision"] == "rechazar" and review.call_args.args[4] == "nvidia: Falta voltaje | Falta voltaje"
+
+
+def test_aprobacion_guardada_sin_aplicar_tambien_pasa_por_el_control(tmp_path, monkeypatch):
+    from datetime import datetime
+    hoy = datetime.now(d.ml_prices.ART).strftime("%Y-%m-%d")
+    path = _previo(tmp_path, "A:MLA1", fecha=hoy, decision="aprobar", aplicada=False, votos=[
+        {"modelo": m, "decision": "aprobar", "motivo": "Igual"} for m in d.MODELOS])
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["evidencia"] = _par("Weller WE1010NA", "220V")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    post = Mock(side_effect=AssertionError("ya votado"))
+    _, review, record = _correr_voltaje(tmp_path, monkeypatch, "Weller WE1010NA", post)
+    review.assert_not_called()
+    assert record["decision"] == "alejandro"
+
+
+@pytest.mark.parametrize("texto", ["12 - " * 3000 + "x", "10 a " * 3000 + "x", "120" + " " * 20000 + "x"])
+def test_tension_de_red_no_se_cuelga_con_textos_largos(texto):
+    import time
+    inicio = time.perf_counter()
+    assert d.tension_red(texto) == set()
+    assert time.perf_counter() - inicio < 1
+
+
+def test_un_rechazo_por_voltaje_no_tapa_una_caida_total_de_nvidia(tmp_path, monkeypatch):
+    # F-31: si ningún par votado obtuvo un voto válido, el paso falla aunque otro se haya resuelto sin votar.
+    rows = [{"asin": "A", "catalogId": "MLA1", "amazonTitle": "Clipper 120V"},
+            {"asin": "B", "catalogId": "MLA2", "amazonTitle": "Clipper 220V"}]
+    (tmp_path / "altas-revision.json").write_text(json.dumps(rows), encoding="utf-8")
+    monkeypatch.setattr(d.ml_prices, "get_json", lambda path: {
+        "name": "Cortadora", "attributes": [{"id": "VOLTAGE", "value_name": "220V"}]})
+    monkeypatch.setattr(d.revisar_altas, "review", Mock(return_value=0))
+    assert d.run(tmp_path / "catalog.json", tmp_path, post=Mock(side_effect=requests.ConnectionError())) == 1
