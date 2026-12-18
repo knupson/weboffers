@@ -1,8 +1,8 @@
-"""Reel especial de Black Friday (27/11) y Cyber Monday (30/11): los productos publicados hoy con mayor ahorro real
+"""Reel especial de Black Friday (27/11), Cyber Monday (30/11) y aguinaldo (18/12): los productos publicados hoy con mayor ahorro real
 frente a Mercado Libre.
 
 Uso (en la VM, dentro de la imagen franquicia400-reel):
-  python3 hacer_reel_bf.py --productos slug1,slug2,slug3,slug4 [--evento blackfriday|cybermonday]
+  python3 hacer_reel_bf.py --productos slug1,slug2,slug3,slug4 [--evento blackfriday|cybermonday|aguinaldo]
 Cada producto tiene que estar entre los comparables de hoy (precios del día de los dos lados, envío gratis a
 Argentina confirmado, USD 100-400) y ganar en Amazon. Reutiliza el cálculo, la voz y los guiones de hacer_reel.py.
 Salidas: out/<evento>-AAAA-MM-DD-final.mp4, .txt (Instagram) y -fb.txt (Facebook, link con UTM).
@@ -28,6 +28,14 @@ EVENTOS = {
                         content='reel-bf', clave='reelbf'),
     'cybermonday': dict(nombre='Cyber Monday', gancho=['CYBER', 'MONDAY'], tag='#cybermonday', utm='reel-cybermonday',
                         content='reel-cm', clave='reelcm'),
+    # 18/12 (calendario de diciembre): vence la segunda cuota del aguinaldo. Mismo armado, otro ángulo.
+    'aguinaldo': dict(nombre='Aguinaldo', gancho=['TU', 'AGUINALDO'], tag='#aguinaldo', utm='reel-aguinaldo',
+                      content='reel-ag', clave='reelag',
+                      intro='¿Cobraste el aguinaldo? Antes de gastarlo, mirá esto. Estos productos salen hasta un {n} '
+                            'por ciento menos traídos de Amazon que en Mercado Libre.',
+                      titular='En qué conviene gastar el aguinaldo: el precio de hoy en Mercado Libre contra lo que '
+                              'sale traerlo de Amazon, con envío e impuestos.',
+                      sub='Rendilo: ahorro real frente a ML'),
 }
 EV = EVENTOS['blackfriday']
 
@@ -60,7 +68,9 @@ def elegir(productos, slugs):
 
 
 def guiones(ps, cantidad):
-    textos = [f'{EV["nombre"]} de verdad. Estos productos salen hasta un {h.palabras(pct(ps[0]))} por ciento menos '
+    n = h.palabras(pct(ps[0]))
+    textos = [EV['intro'].format(n=n) if 'intro' in EV else
+              f'{EV["nombre"]} de verdad. Estos productos salen hasta un {n} por ciento menos '
               'traídos de Amazon que en Mercado Libre.']
     for p in ps:
         textos.append(f"{h.nombre_corto(p)}. {h.hablado(p['ml'])} en Mercado Libre. Traído de Amazon, con envío e "
@@ -78,7 +88,9 @@ def caption(ps, cantidad, fecha, red):
         link = (f"https://ofertas.knunet.com/?utm_source=facebook&utm_medium=social&utm_campaign={EV['utm']}"
                 f"&utm_content={EV['content']}-{fecha[:5].replace('/', '-')}")
         tags = f"{EV['tag']} #amazonargentina #franquicia400"
-    return f'''{EV['nombre']} con ahorro real: el precio de hoy en Mercado Libre contra lo que sale traerlo de Amazon, con envío e impuestos.
+    titular = EV.get('titular') or (f"{EV['nombre']} con ahorro real: el precio de hoy en Mercado Libre contra lo que "
+                                    'sale traerlo de Amazon, con envío e impuestos.')
+    return f'''{titular}
 
 {lineas}
 
@@ -125,7 +137,7 @@ def main(slugs, evento='blackfriday'):
     t = props['textos']
     t['marca'] = f"Franquicia 400 · {EV['nombre']}"
     t['gancho'] = [*EV['gancho'], f'-{pct(ps[0])}%']
-    t['ganchoSub'] = 'Ahorro real frente a Mercado Libre'
+    t['ganchoSub'] = EV.get('sub', 'Ahorro real frente a Mercado Libre')
     t['cierre'][4] = 'LINK EN LA BIO'
     t['pie'] = f'Precios del {fecha} · Amazon: estimado con envío e impuestos'
     h.escribir(h.BASE / 'src/blackfriday.json', props)
