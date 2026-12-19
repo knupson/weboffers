@@ -276,3 +276,29 @@ def test_presupuesto_agotado_por_timeout_deja_ml_chrome_tope(monkeypatch, capsys
     err = capsys.readouterr().err
     assert "motivo=presupuesto_agotado" in err
     assert "ML_CHROME_TOPE" in err and "quedan 3 sin leer" in err
+
+
+def test_respuesta_real_no_se_relee_y_la_lectura_fallida_si(tmp_path, monkeypatch, capsys):
+    # 19/12: MLA76153524 (razer-seiren-v3-pro-negro) quedó en verificacion_ml y nadie lo volvió a leer.
+    import io
+    import ml_chrome_listar
+    assert ml_chrome_listar.respuesta_real({"results": []})
+    assert ml_chrome_listar.respuesta_real({"results": None, "motivo": "sin_items"})
+    assert ml_chrome_listar.respuesta_real({"results": None, "motivo": "pagina_de_otro_catalogo:MLA9"})
+    assert not ml_chrome_listar.respuesta_real({"results": None, "motivo": "verificacion_ml"})
+    assert not ml_chrome_listar.respuesta_real(None)
+    hoy = ml_prices.datetime.now(ml_prices.ART).date().isoformat()
+    leido = hoy + "T04:00:25-03:00"
+    monkeypatch.setattr(ml_chrome_listar, "salida", lambda: tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"generado": leido, "items": {
+        "MLA1": {"results": [], "leido": leido},
+        "MLA2": {"results": None, "motivo": "sin_items", "leido": leido},
+        "MLA3": {"results": None, "motivo": "verificacion_ml", "leido": leido}}})))
+    ml_chrome_listar.guardar()
+    out = capsys.readouterr().out
+    assert "ML_CHROME_RELEER n=1 (MLA3)" in out
+    # Una segunda pasada que lee bien MLA3 ya no pide relectura.
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"generado": leido, "items": {
+        "MLA3": {"results": [], "leido": leido}}})))
+    ml_chrome_listar.guardar()
+    assert "ML_CHROME_RELEER" not in capsys.readouterr().out

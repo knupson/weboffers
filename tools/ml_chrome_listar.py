@@ -4,7 +4,9 @@
   python /app/tools/ml_chrome_listar.py guardar < salida  # fusiona en output/ml-chrome-AAAA-MM-DD.json
 
 Usa los mismos salteos que ml_prices.maybe_refresh (motivo_salteo_ml): Chrome no gasta páginas en productos que el
-paso «ml» no va a consultar. Lo leído hoy con resultado no se vuelve a pedir.
+paso «ml» no va a consultar. Lo leído hoy con resultado no se vuelve a pedir. Si quedó alguna lectura fallida (no
+«sin_items» ni otro catálogo), «guardar» avisa ML_CHROME_RELEER y la cadena hace una segunda pasada, que también vuelve
+a pedir los «sin_items» (19/12; una página mal leída también puede dar «sin_items»).
 """
 import argparse
 from datetime import datetime
@@ -20,6 +22,13 @@ import ml_prices
 from amazon_prices import chrome_sin_envio_gratis
 from publish import write_atomic
 from requisitos import modo_actual
+
+
+def respuesta_real(item):
+    """True si ML contestó (con ofertas, sin ofertas o redirigido a otro catálogo). Lo demás (verificacion_ml,
+    pagina_repetida…) es «no leí» y dispara ML_CHROME_RELEER (19/12: razer-seiren-v3-pro-negro)."""
+    motivo = str((item or {}).get("motivo") or "")
+    return (item or {}).get("results") is not None or motivo == "sin_items" or motivo.startswith("pagina_de_otro_catalogo")
 
 
 def salida():
@@ -86,6 +95,11 @@ def guardar():
     ok = sum(1 for i in items.values() if i.get("results") is not None)
     print(f"{datetime.now(ml_prices.ART):%Y-%m-%d %H:%M:%S} ML_CHROME_GUARDADO {ruta.name} catalogos={len(items)} "
           f"con_ofertas_leidas={ok} fallas={len(items) - ok}", flush=True)
+    sin_leer = sorted(cid for cid in (nuevo.get("items") or {}) if not respuesta_real(items.get(cid)))
+    if sin_leer:
+        # La cadena relee una vez estos catálogos (tools/cadena.py, paso ml_chrome).
+        print(f"{datetime.now(ml_prices.ART):%Y-%m-%d %H:%M:%S} ML_CHROME_RELEER n={len(sin_leer)} "
+              f"({', '.join(sin_leer)})", flush=True)
 
 
 if __name__ == "__main__":

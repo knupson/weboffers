@@ -399,8 +399,19 @@ class Cadena:
                              deadline, paso)
             elif paso == "ml_chrome":
                 env_timeout = max(1, int(deadline - self.clock()))
-                self.process(["env", f"PUBLICACION_MODO={self.bloque}", f"CADENA_TIMEOUT={env_timeout}", "sh",
-                              str(REPO / "tools/ml_chrome.sh")], deadline, paso)
+                out = self.process(["env", f"PUBLICACION_MODO={self.bloque}", f"CADENA_TIMEOUT={env_timeout}", "sh",
+                                    str(REPO / "tools/ml_chrome.sh")], deadline, paso)
+                # 19/12: un desvío de ML a verificación dejó a razer-seiren-v3-pro-negro sin precio todo el día: el
+                # reintento de «ml» relee el mismo archivo. Una segunda pasada relee sólo lo que no se pudo leer.
+                if re.search(r"ML_CHROME_RELEER n=[1-9]", out or ""):
+                    self.log(f"ML_CHROME_RELECTURA {self.bloque}")
+                    try:
+                        env_timeout = max(1, int(deadline - self.clock()))
+                        self.process(["env", f"PUBLICACION_MODO={self.bloque}", f"CADENA_TIMEOUT={env_timeout}", "sh",
+                                      str(REPO / "tools/ml_chrome.sh")], deadline, paso)
+                    except (RuntimeError, TimeoutError) as exc:
+                        # La primera pasada ya guardó lo suyo: una relectura fallida no tumba el paso.
+                        self.log(f"ML_CHROME_RELECTURA_FALLA {self.bloque} {str(exc)[:160]}")
             elif paso in ("buscar", "dudosos", "altas", "amazon", "ml", "fichas"):
                 # El timeout dentro del contenedor mata el Python aunque muera docker exec en el host.
                 seconds = max(1, int(deadline - self.clock()))

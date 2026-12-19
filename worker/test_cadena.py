@@ -98,8 +98,9 @@ PASOS = [f"verificacion:{p}" for p in ("offers", "chrome", "amazon", "ml_chrome"
     f"alta:{p}" for p in ("barrido_amazon", "barrido_ml", "barrido_altas", "dudosos", "chrome", "altas", "amazon", "ml_chrome", "ml", "mas_vendidos", "deploy", "estado")]
 
 
-def corrida(tmp_path, promovidas=1, vencidos=0, falla=None, sin_desglose=False, skip=False):
+def corrida(tmp_path, promovidas=1, vencidos=0, falla=None, sin_desglose=False, skip=False, releer=None):
     reloj, comandos = Reloj(), []
+    releer = dict(releer or {})  # bloque -> salidas de ml_chrome.sh, una por llamada
     runner = None
 
     def popen(command, **kwargs):
@@ -115,6 +116,9 @@ def corrida(tmp_path, promovidas=1, vencidos=0, falla=None, sin_desglose=False, 
         clave = (actual["bloque"], actual["paso"].split(":")[-1])
         if falla == clave or (isinstance(falla, set) and clave in falla):
             return Hijo(reloj, seconds=65, code=1, err="error simulado")
+        if releer.get(actual["bloque"]) and str(command[-1]).endswith("ml_chrome.sh"):
+            code, out = releer[actual["bloque"]].pop(0)
+            return Hijo(reloj, out=out, code=code, err="error simulado" if code else "")
         if "/app/tools/confirmar_altas.py" in command:
             return Hijo(reloj, out=f"ALTAS_OK promovidas={promovidas} rechazadas=0 siguen_pendientes=0 vencidos={vencidos}\n")
         if "/app/deploy.mjs" in command:
@@ -737,3 +741,27 @@ def test_espera_de_warp_no_pasa_el_plazo_del_paso(tmp_path):
     with pytest.raises(TimeoutError, match="WARP_FALLA"):
         runner.warp(reloj.clock() + 20, "prueba")
     assert reloj.clock() <= 20
+
+
+def test_ml_chrome_relee_una_vez_lo_que_no_pudo_leer(tmp_path):
+    # 19/12: razer-seiren-v3-pro-negro quedó en verificacion_ml y el reintento de «ml» releyó el mismo archivo.
+    runner, comandos, code = corrida(tmp_path, releer={"verificacion": [(0, "ML_CHROME_RELEER n=1 (MLA76153524)\n"),
+                                                                        (0, "ML_CHROME_RELEER n=1 (MLA76153524)\n")]})
+    assert code == 0
+    ml = [c for b, c in runner.llamadas if b == "verificacion" and str(c[-1]).endswith("ml_chrome.sh")]
+    assert len(ml) == 2  # una sola relectura aunque la segunda pasada vuelva a fallar
+    assert "ML_CHROME_RELECTURA verificacion" in (tmp_path / "cadena-2026-11-06.log").read_text()
+
+
+def test_relectura_fallida_no_tumba_el_paso(tmp_path):
+    runner, comandos, code = corrida(tmp_path, releer={"verificacion": [(0, "ML_CHROME_RELEER n=2 (MLA1, MLA2)\n"),
+                                                                        (2, "ML_CHROME_CORTE\n")]})
+    assert code == 0
+    paso = next(p for p in runner.summary["pasos"] if p["paso"] == "verificacion:ml_chrome")
+    assert paso["estado"] == "ok"
+    assert "ML_CHROME_RELECTURA_FALLA verificacion" in (tmp_path / "cadena-2026-11-06.log").read_text()
+
+
+def test_sin_fallas_no_hay_relectura(tmp_path):
+    runner, comandos, code = corrida(tmp_path)
+    assert sum(str(c[-1]).endswith("ml_chrome.sh") for c in comandos) == 2  # una por bloque
