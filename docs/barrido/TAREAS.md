@@ -12,3 +12,7 @@
 - [x] 11. Fixtures y suite completa local.
 - [ ] 11/A6. Aceptación real en VM: US, ES, reinicio y comparación tarjeta/ficha.
 - [ ] 10. Integración: fuera del alcance autorizado.
+
+## Mejoras pendientes
+
+- [ ] 12. (21/12, pedido de Alejandro) Una corrida de `amazon_us` con 0 productos no puede terminar en `complete` ni en `PASO_OK alta:barrido_amazon`: tiene que salir con alerta (`BARRIDO_VACIO`) y código distinto de 0. Caso real: el 18, 19 y 20/12 cada página devolvió `http 200` con `productos: 0` (45 pedidos contra 2.361 el 17/12 y 2.396 el 21/12; `barrido-2026-12-18.log` 04:28–04:29) y la cadena lo dio por bueno. Causa de las páginas vacías sin verificar: falta guardar el HTML de una página vacía para ver qué devolvió Amazon.
