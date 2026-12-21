@@ -91,7 +91,10 @@ def evidencia(row: dict, ficha_amazon: dict, ficha_ml: dict) -> dict:
         }
     return {"par": revisar_altas.pair_key(row), "amazon": side(ficha_amazon, True),
             "ml": side(ficha_ml, False),
-            "fuenteAmazon": "ficha" if ficha_amazon else "altas-revision.json (sin ficha Amazon completa)"}
+            # 21/12: decía «sin ficha Amazon completa» aunque los identificadores (y el voltaje) sí llegaban.
+            "fuenteAmazon": "ficha" if ficha_amazon else (
+                "amazonIds (título de la cola + identificadores de la página de Amazon)" if row.get("amazonIds")
+                else "sólo el título de la cola (sin identificadores de Amazon)")}
 
 
 # Tensión de red en un texto: «120V», «220-240 V», «110V/220V», «120 Volts». El «120V MAX» de DeWalt es batería.
@@ -168,6 +171,7 @@ def votar(modelo: str, evidencia: dict, post=requests.post) -> tuple[str, str]:
         for intento in range(REINTENTOS_NVIDIA + 1):
             try:
                 with _nvidia:
+                    inicio = time.monotonic()
                     response = post(NVIDIA_URL, headers={"Authorization": f"Bearer {key}"}, json={
                         "model": modelo, "temperature": 0, "max_tokens": 4000,
                         "messages": [
@@ -180,9 +184,14 @@ def votar(modelo: str, evidencia: dict, post=requests.post) -> tuple[str, str]:
                 time.sleep(ESPERA_REINTENTO)
                 continue
             status = getattr(response, "status_code", None)
-            if isinstance(status, int) and (status == 429 or status >= 500) and intento < REINTENTOS_NVIDIA:
-                time.sleep(ESPERA_REINTENTO)
-                continue
+            if isinstance(status, int) and (status == 429 or status >= 500):
+                # 21/12: el 504 de MiniMax (NVIDIA corta a los ~300 s) no dejaba rastro de los intentos ni su duración.
+                ultimo = intento >= REINTENTOS_NVIDIA
+                log(f"DUDOSO_{'HTTP_FALLA' if ultimo else 'REINTENTO'} modelo={modelo} motivo=HTTP{status} "
+                    f"intento={intento + 1}/{REINTENTOS_NVIDIA + 1} duracion={time.monotonic() - inicio:.1f}s")
+                if not ultimo:
+                    time.sleep(ESPERA_REINTENTO)
+                    continue
             break
         response.raise_for_status()
         data = response.json()

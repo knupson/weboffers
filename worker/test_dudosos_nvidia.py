@@ -354,6 +354,23 @@ def test_read_timeout_se_reintenta_una_vez(monkeypatch):
     assert d.votar("a", {}, post=post) == ("invalido", "falló la respuesta (ReadTimeout)") and post.call_count == 2
 
 
+def test_reintento_5xx_queda_en_el_log_con_codigo_y_duracion(monkeypatch, capsys):
+    # 21/12: MiniMax dio 504 en los 3 votos y el log no decía cuántos intentos hubo ni cuánto tardó cada uno.
+    monkeypatch.setattr(d.time, "sleep", lambda s: None)
+    malo = Mock(status_code=504, text="")
+    malo.raise_for_status.side_effect = requests.HTTPError(response=malo)
+    d.votar("m", {}, post=Mock(side_effect=[malo, malo]))
+    out = capsys.readouterr().out
+    assert "DUDOSO_REINTENTO modelo=m motivo=HTTP504 intento=1/2 duracion=" in out
+    assert "DUDOSO_HTTP_FALLA modelo=m motivo=HTTP504 intento=2/2 duracion=" in out
+
+
+def test_fuente_amazon_dice_de_donde_sale_el_dato():
+    par = {"asin": "B0", "catalogId": "MLA0"}
+    assert d.evidencia({**par, "amazonIds": {"upc": "1"}}, {}, {})["fuenteAmazon"].startswith("amazonIds")
+    assert d.evidencia(par, {}, {})["fuenteAmazon"].startswith("sólo el título")
+
+
 def test_timeout_600_y_dos_pedidos_en_vuelo_por_defecto():
     assert d.NVIDIA_TIMEOUT == 600 and d.NVIDIA_EN_VUELO == 2
 

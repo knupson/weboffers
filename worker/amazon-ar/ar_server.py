@@ -30,6 +30,29 @@ except ModuleNotFoundError as exc:
     from amazon_shipping import apply_ar_location, parse_delivery
 
 
+_MIN_MAX = re.compile(r"(?:^|_)(?:min|max|minimum|maximum)(?:_|$)")
+
+
+def _voltaje(*origenes):
+    """21/12: la ficha del Corsair SF1000 trae «maximum_input_voltage», no «input_voltage»: el voltaje se perdía.
+    Orden: input_voltage/voltage, otra clave con «voltage» que no sea mínimo/máximo, y recién ahí mínimo-máximo."""
+    for clave in ("input_voltage", "voltage"):
+        for origen in origenes:
+            if origen.get(clave):
+                return origen[clave]
+    # La tensión de la batería (18 V de una herramienta) no es la de red.
+    claves = [(origen, k) for origen in origenes for k in origen
+              if "voltage" in str(k).lower() and "battery" not in str(k).lower() and origen[k]]
+    for origen, k in claves:
+        if not _MIN_MAX.search(str(k).lower()):
+            return origen[k]
+    extremos = {}
+    for origen, k in claves:
+        extremo = "min" if "min" in str(k).lower() else "max"
+        extremos.setdefault(extremo, origen[k])
+    return " - ".join(str(extremos[e]) for e in ("min", "max") if e in extremos) or None
+
+
 def identificadores(details):
     """Número de modelo, UPC y GTIN de la página de Amazon (05/11): permiten emparejar con el MPN/GTIN de la ficha
     de ML aunque el título no diga el modelo («Logitech 4k Webcam» = 960-001105 = Brio C1000E)."""
@@ -38,7 +61,7 @@ def identificadores(details):
     extra = details.get("details") if isinstance(details, dict) and isinstance(details.get("details"), dict) else {}
     vista = details.get("overview") if isinstance(details, dict) and isinstance(details.get("overview"), dict) else {}
     # 16/12: el voltaje sale de esta misma página, sin otro pedido; lo usa el control de dudosos (tools/dudosos_nvidia.py).
-    voltaje = next((origen[k] for k in ("input_voltage", "voltage") for origen in (extra, vista) if origen.get(k)), None)
+    voltaje = _voltaje(extra, vista)
     return {k: str(v)[:300] for k, v in {"voltage": voltaje,
                                          "model_number": ids.get("model_number") or extra.get("model_number"),
                                          "upc": ids.get("upc") or extra.get("upc"),
