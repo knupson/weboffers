@@ -8,7 +8,9 @@ import { AbsoluteFill, continueRender, delayRender, Easing, Img, interpolate, sp
 
 export const FPS_HISTORIA = 30;
 export const FRAMES_HISTORIA = 10 * FPS_HISTORIA;
-export type HistoriaProps = { img: string; nombre: string };
+// 21/12: entrega opcional = fecha de envío gratis que leyó Chrome en la ficha de Amazon (texto «llega el 6/01») y
+// el día de esa lectura (fechaDato «21/12»): la historia se programa para toda la semana y Amazon puede cambiarla.
+export type HistoriaProps = { img: string; nombre: string; entrega?: string; fechaDato?: string };
 
 const C = { esmalte: "#141210", crema: "#f4efe4", rojo: "#d7262b", amarillo: "#f2c230", celeste: "#6ec6f0", naranja: "#ff9900" };
 const ULTRA = "Ultra";
@@ -111,7 +113,22 @@ const SitioArriba = () => (
   </div>
 );
 
-export const Historia = ({ img, nombre }: HistoriaProps) => {
+const Entrega = ({ entrega, fechaDato }: { entrega: string; fechaDato?: string }) => (
+  <div style={{ position: "absolute", top: 1540, width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+    <Pop at={1.5} from={0.5} y={30}>
+      <div style={{ fontFamily: ARCHIVO, fontWeight: 900, fontSize: 50, color: C.esmalte, background: C.celeste, padding: "12px 30px", borderRadius: 18, whiteSpace: "nowrap" }}>
+        Envío gratis: {entrega}
+      </div>
+    </Pop>
+    {fechaDato && (
+      <Pop at={1.7} from={0.8} y={10}>
+        <div style={{ fontFamily: ARCHIVO, fontWeight: 700, fontSize: 30, color: C.crema, opacity: 0.85 }}>Fecha que daba Amazon el {fechaDato}</div>
+      </Pop>
+    )}
+  </div>
+);
+
+export const Historia = ({ img, nombre, entrega, fechaDato }: HistoriaProps) => {
   const { frame, s, fps } = useSec();
   const { durationInFrames } = useVideoConfig();
   const flote = Math.sin(frame / 14) * 10;
@@ -149,6 +166,7 @@ export const Historia = ({ img, nombre }: HistoriaProps) => {
         )}
         <SitioArriba />
         <Llamado />
+        {entrega && <Entrega entrega={entrega} fechaDato={fechaDato} />}
       </AbsoluteFill>
     </ConFuentes>
   );

@@ -40,11 +40,14 @@ def enlace_ficha(slug: str, fecha: str, red: str) -> str:
             f'&utm_campaign=historia&utm_content=historia-{dd_mm}')
 
 
-def elegir_lote(productos, fechas, historial, reservado_por_fecha, foto_ok=None):
-    """{fecha: {'historia12': producto, 'historia20': producto}} con productos distintos en toda la semana."""
+def elegir_lote(productos, fechas, historial, reservado_por_fecha, foto_ok=None, entregas=None):
+    """{fecha: {'historia12': producto, 'historia20': producto}} con productos distintos en toda la semana.
+
+    Con entregas ({slug: {...}}), sólo entran productos con fecha de envío gratis leída en la ficha (21/12)."""
     foto_ok = foto_ok or r.foto_usable
     recientes = {h['slug'] for h in historial[-SIN_REPETIR:]}
     candidatos = [p for p in productos if p.get('gana') and p['slug'] not in recientes
+                  and (entregas is None or p['slug'] in entregas)
                   and (r.REPO / 'public/products' / (p['slug'] + '.webp')).is_file()]
     # Más ahorro primero, del lado que gane (igual denominador que el Reel y la historia diaria).
     candidatos.sort(key=lambda p: abs(p['ml'] - p['az']) / max(p['ml'], p['az']), reverse=True)
@@ -65,7 +68,7 @@ def elegir_lote(productos, fechas, historial, reservado_por_fecha, foto_ok=None)
     return lote
 
 
-def render(p, destino, base):
+def render(p, destino, base, entrega=None):
     npx = shutil.which('npx.cmd') or shutil.which('npx')
     ffmpeg = shutil.which('ffmpeg')
     if not npx or not ffmpeg:
@@ -73,7 +76,10 @@ def render(p, destino, base):
     raw = destino / f'{base}-raw.mp4'
     video = destino / f'{base}.mp4'
     foto = destino / f'{base}.png'
-    props = json.dumps({'img': p['slug'] + '.png', 'nombre': r.nombre_corto(p)}, ensure_ascii=False)
+    datos = {'img': p['slug'] + '.png', 'nombre': r.nombre_corto(p)}
+    if entrega:
+        datos.update(entrega=entrega['texto'], fechaDato=entrega['fechaDato'])
+    props = json.dumps(datos, ensure_ascii=False)
     r.ejecutar([npx, 'remotion', 'render', 'Historia', raw, f'--props={props}'], timeout=1800)
     r.ejecutar([ffmpeg, '-y', '-i', raw, '-c:v', 'libx264', '-crf', '24', '-preset', 'medium', '-pix_fmt', 'yuv420p',
                 '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', video],
@@ -88,7 +94,14 @@ def main(argv=None):
     hoy = datetime.now(r.ART).date()
     ap.add_argument('--desde', default=hoy.isoformat(), help='primer día del lote (por defecto hoy)')
     ap.add_argument('--dias', type=int, default=5, help='cantidad de días (por defecto 5: lunes a viernes)')
+    ap.add_argument('--entregas', help='JSON {slug: {texto, leido}} con la entrega gratis leída hoy en Amazon')
     args = ap.parse_args(argv)
+    entregas = None
+    if args.entregas:
+        entregas = json.loads(open(args.entregas, encoding='utf-8').read())
+        for e in entregas.values():
+            leido = date.fromisoformat((e.get('leido') or '')[:10])  # sin fecha de lectura no se usa
+            e['fechaDato'] = leido.strftime('%d/%m')
     hoy_iso = hoy.isoformat()
     ml, amazon, catalogo = r.datos_hoy(hoy_iso)  # corta si los precios no son de hoy
     historial = r.leer(HISTORIAL) if HISTORIAL.exists() else []
@@ -100,17 +113,19 @@ def main(argv=None):
     # Rearmar el lote pisa sus propias historias; sólo hay que respetar el Reel ya hecho de esos días.
     registro = registro_dia.leer()
     reservado = {f: set(registro.get(f, {}).get('reel19', [])) for f in fechas}
-    lote = elegir_lote(productos, fechas, historial, reservado)
+    lote = elegir_lote(productos, fechas, historial, reservado, entregas=entregas)
     destino = r.BASE / 'out' / f'lote-{args.desde}'
     destino.mkdir(parents=True, exist_ok=True)
     filas = []
     for fecha, dia in lote.items():
         for turno, p in dia.items():
             base = f'{fecha}-{turno}'
-            video, foto = render(p, destino, base)
+            entrega = entregas[p['slug']] if entregas else None
+            video, foto = render(p, destino, base, entrega)
             filas.append(dict(
                 fecha=fecha, turno=turno, hora='12:30' if turno == 'historia12' else '20:00', slug=p['slug'],
                 nombre=r.nombre_corto(p), video=video.name, foto=foto.name,
+                entrega=(entrega or {}).get('texto'), entrega_amazon=(entrega or {}).get('crudo'),
                 sticker='Ver precios de hoy' if turno == 'historia12' else 'Ofertas en Telegram',
                 enlace_instagram=enlace_ficha(p['slug'], fecha, 'instagram') if turno == 'historia12' else TELEGRAM,
                 enlace_facebook=enlace_ficha(p['slug'], fecha, 'facebook') if turno == 'historia12' else TELEGRAM))
