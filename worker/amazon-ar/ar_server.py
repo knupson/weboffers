@@ -30,27 +30,24 @@ except ModuleNotFoundError as exc:
     from amazon_shipping import apply_ar_location, parse_delivery
 
 
-_MIN_MAX = re.compile(r"(?:^|_)(?:min|max|minimum|maximum)(?:_|$)")
+_VOLTAJE_RED = ("rated_voltage", "operating_voltage", "nominal_voltage", "ac_input_voltage", "input_voltage_range")
 
 
 def _voltaje(*origenes):
     """21/12: la ficha del Corsair SF1000 trae «maximum_input_voltage», no «input_voltage»: el voltaje se perdía.
-    Orden: input_voltage/voltage, otra clave con «voltage» que no sea mínimo/máximo, y recién ahí mínimo-máximo."""
-    for clave in ("input_voltage", "voltage"):
+    Sólo tensión de entrada o de red: una de salida, carga, USB o batería (output_voltage 220 V) levantaría el freno
+    «no_aprobar» de dudosos. Orden: input_voltage/voltage, otra clave de red, y mínimo-máximo de entrada sólo si
+    vienen los dos (un máximo suelto de 240 V no dice que el aparato acepte 220 V)."""
+    for clave in ("input_voltage", "voltage") + _VOLTAJE_RED:
         for origen in origenes:
             if origen.get(clave):
                 return origen[clave]
-    # La tensión de la batería (18 V de una herramienta) no es la de red.
-    claves = [(origen, k) for origen in origenes for k in origen
-              if "voltage" in str(k).lower() and "battery" not in str(k).lower() and origen[k]]
-    for origen, k in claves:
-        if not _MIN_MAX.search(str(k).lower()):
-            return origen[k]
     extremos = {}
-    for origen, k in claves:
-        extremo = "min" if "min" in str(k).lower() else "max"
-        extremos.setdefault(extremo, origen[k])
-    return " - ".join(str(extremos[e]) for e in ("min", "max") if e in extremos) or None
+    for origen in origenes:
+        for clave in ("minimum_input_voltage", "min_input_voltage", "maximum_input_voltage", "max_input_voltage"):
+            if origen.get(clave):
+                extremos.setdefault("min" if clave.startswith("min") else "max", origen[clave])
+    return f"{extremos['min']} - {extremos['max']}" if len(extremos) == 2 else None
 
 
 def identificadores(details):

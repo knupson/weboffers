@@ -395,7 +395,12 @@ def test_handler_serializes_and_times_out_queue(monkeypatch):
     ({"details": {"maximum_input_voltage": "240 volts", "minimum_input_voltage": "100 volts"}}, "100 volts - 240 volts"),
     ({"details": {"maximum_input_voltage": "13.6 volts", "input_voltage": "120 Volts"}}, "120 Volts"),
     ({"details": {"max_voltage": "240 Volts", "rated_voltage": "120 Volts"}}, "120 Volts"),
-    ({"details": {"maximum_input_voltage": "13.6 volts"}}, "13.6 volts"),
+    # Un máximo suelto o una tensión de salida/carga/USB no es la de red: levantaría el freno no_aprobar.
+    ({"details": {"maximum_input_voltage": "240 volts"}}, None),
+    ({"details": {"output_voltage": "220 Volts"}}, None),
+    ({"details": {"charging_voltage": "5 V", "usb_voltage": "5 V"}}, None),
+    ({"details": {"charging_voltage": "5 V", "maximum_input_voltage": "240 volts",
+                  "minimum_input_voltage": "100 volts"}}, "100 volts - 240 volts"),
 ])
 def test_identificadores_conserva_el_voltaje_de_la_misma_ficha(ficha, esperado):
     # 16/12 (Weller WE1010NA): la ficha ya se bajaba y el voltaje se descartaba; dudosos lo necesita.
