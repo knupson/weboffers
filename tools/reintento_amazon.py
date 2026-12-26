@@ -19,6 +19,7 @@ sin_gratis = a.chrome_sin_envio_gratis(path, hoy)
 cands = [p for p in catalog if not motivo_total(p, estado, hoy, modo, tuple(a.STORE_CURRENCY)) and p["slug"] not in items
          and not (p.get("store") == "US" and p.get("asin") in sin_gratis)]
 print("faltaban:", len(cands), flush=True)
+ultimos = a.ultimos_precios(path, hoy)
 base = a.scraper_url()
 ok = 0
 for store in sorted({p["store"] for p in cands}):
@@ -33,7 +34,7 @@ for store in sorted({p["store"] for p in cands}):
             got = {}
         for p in chunk:
             parsed = a.valid_price(got.get(p["asin"]), store)
-            if parsed is not None and not a.plausible(parsed, p):
+            if parsed is not None and not a.plausible(parsed, p, ultimos.get(p["slug"])):
                 parsed = None
             if parsed is not None:
                 items[p["slug"]] = {"amount": parsed[0], "currency": parsed[1], "checked": hoy}

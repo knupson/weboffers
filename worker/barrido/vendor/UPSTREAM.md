@@ -28,7 +28,10 @@ hashes finales de archivos modificados. Las diferencias locales son:
 
 Fuera del vendor: bootstrap fija salida directa, timeout y ubicación AR compartida, y reduce
 RETRIES=0/BLOCK_RETRIES=1 para que el runner gobierne backoff y N sin multiplicar sesiones ocultas.
-No se cambió el parser upstream; se conserva HTML de tarjetas en el adaptador y se amplían patrones ES
+26/12/2026: único cambio al parser upstream: `_outside_unit_price()` saltea los precios dentro de
+`#promoMessaging` («Includes $1.99 Amazon discount» se tomaba como precio de B0BC7B8H1J; captura en
+../fixtures/amazon_dp_B0BC7B8H1J_promo.html.gz). Los Dockerfile del scraper y de amazon-ar copian este parsers.py.
+Fuera de eso se conserva HTML de tarjetas en el adaptador y se amplían patrones ES
 en amazon_shipping.py. No se llama al wrapper upstream que descubre filtros por cada página.
 
 requirements.txt de este directorio es el original sin pins. ../requirements.txt fija las versiones

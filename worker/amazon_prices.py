@@ -89,13 +89,45 @@ def valid_price(raw_item, store):
 MIN_LIST_RATIO = 0.35
 
 
-def plausible(parsed, product):
-    """Descarta lecturas absurdas del scraper (ej. XM6 a USD 21 el 02/11): menos del 35% del precio de lista."""
+def plausible(parsed, product, last=None):
+    """Descarta lecturas absurdas del scraper (ej. XM6 a USD 21 el 02/11): menos del 35% del precio de lista.
+    Sin precio de lista, compara contra el último precio leído en días anteriores (`last` = (amount, currency)):
+    lego-21336 salió a USD 1.99 el 26/12 (era el descuento de la promo) con USD 182.99 el 25/12."""
     amount, currency = parsed
     lp = product.get("listPrice")
-    if not isinstance(lp, dict) or lp.get("currency") != currency or not is_valid_amount(lp.get("amount")):
-        return True
-    return amount >= MIN_LIST_RATIO * lp["amount"]
+    if isinstance(lp, dict) and lp.get("currency") == currency and is_valid_amount(lp.get("amount")):
+        return amount >= MIN_LIST_RATIO * lp["amount"]
+    if last is not None and last[1] == currency and is_valid_amount(last[0]):
+        return amount >= MIN_LIST_RATIO * last[0]
+    return True
+
+
+ULTIMO_PRECIO_DIAS = 7
+
+
+def ultimos_precios(prices_path, today, dias=ULTIMO_PRECIO_DIAS):
+    """{slug: (amount, currency)}: mediana de los precios leídos en los últimos `dias` días anteriores (historial/).
+    Mediana y no el último: una sola lectura mala (USD 1.99 del 26/12) no envenena la referencia de mañana.
+    Sólo sirve de referencia para plausible(): nunca se publica un precio de otro día."""
+    if prices_path is None:
+        return {}
+    path = Path(prices_path)
+    vistos = {}
+    hoy = date.fromisoformat(today)
+    for i in range(1, dias + 1):
+        day = (hoy - timedelta(days=i)).isoformat()
+        data = load_json(path.parent / "historial" / f"{day}-{path.name}", {})
+        items = data.get("items") if isinstance(data, dict) else None
+        for slug, item in (items or {}).items():
+            if (isinstance(item, dict) and item.get("checked") == day
+                    and is_valid_amount(item.get("amount")) and isinstance(item.get("currency"), str)):
+                vistos.setdefault(slug, []).append((item["amount"], item["currency"]))
+    out = {}
+    for slug, lecturas in vistos.items():
+        moneda = lecturas[0][1]  # la del día más reciente; las de otra moneda no cuentan
+        montos = sorted(m for m, c in lecturas if c == moneda)
+        out[slug] = (montos[(len(montos) - 1) // 2], moneda)
+    return out
 
 
 def fetch_bulk(base_url, asins, store):
@@ -878,6 +910,7 @@ def _prices_with_chrome(base_url, products, today, prices_path=None):
         return {**retomados, **items}, ok + len(retomados), missing
     chrome = load_chrome_prices(prices_path, today)
     raw_chrome = load_json(Path(prices_path).with_name(f"ar-chrome-{today}.json"), {}) if prices_path else {}
+    ultimos = ultimos_precios(prices_path, today)
     items, ok, missing, resto = {}, 0, 0, []
     chrome_fallas = []
     for p in products:
@@ -893,7 +926,7 @@ def _prices_with_chrome(base_url, products, today, prices_path=None):
             chrome_fallas.append({"slug": p["slug"], "asin": p["asin"], "store": "US", "motivo": motivo})
             print(amazon_line(p, "chrome", reason=motivo), flush=True)
             continue
-        if amount is not None and plausible((amount, "USD"), p):
+        if amount is not None and plausible((amount, "USD"), p, ultimos.get(p["slug"])):
             items[p["slug"]] = {"asin": p["asin"], "amount": amount, "currency": "USD", "checked": today, "source": "chrome"}
             note_price(p["slug"], items[p["slug"]])
             ok += 1
@@ -905,7 +938,7 @@ def _prices_with_chrome(base_url, products, today, prices_path=None):
     if chrome:
         print(f"Amazon: Chrome dio {ok} precios y {missing} sin oferta AR; {len(resto)} van al scraper.", flush=True)
     if base_url:
-        got, ok2, missing2 = fetch_prices(base_url, resto, today)
+        got, ok2, missing2 = fetch_prices(base_url, resto, today, ultimos)
         items.update(got)
         ok += ok2
         missing += missing2
@@ -918,7 +951,7 @@ def _prices_with_chrome(base_url, products, today, prices_path=None):
     return items, ok, missing
 
 
-def fetch_prices(base_url, products, today):
+def fetch_prices(base_url, products, today, ultimos=None):
     """Pide precios en lotes por tienda. Devuelve (items, ok, missing); nunca reutiliza precios de otro día."""
     by_store = {}
     for product in products:
@@ -950,7 +983,7 @@ def fetch_prices(base_url, products, today):
                 raw = fetched.get(product["asin"])
                 parsed = valid_price(raw, store)
                 reason = None
-                if parsed is not None and not plausible(parsed, product):
+                if parsed is not None and not plausible(parsed, product, (ultimos or {}).get(slug)):
                     print(f"Amazon: precio descartado por inverosímil {slug} ({parsed[0]} {parsed[1]}).", flush=True)
                     parsed = None
                     reason = "precio_inverosimil"

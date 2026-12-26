@@ -69,7 +69,7 @@ def test_sin_stock_no_recupera_precio_del_scraper_ni_del_diario(tmp_path, monkey
         diario.anotar(diario.ruta(prices, journal_day), {"t": "precio", "slug": "lego", "item": {
             "asin": ASIN, "amount": 149.99, "currency": "USD", "checked": journal_day}})
     pedidos = []
-    def fetch(base, products, today):
+    def fetch(base, products, today, *_):
         pedidos.extend(products)
         return {p["slug"]: {"amount": 149.99, "currency": "USD", "checked": today} for p in products}, len(products), 0
     monkeypatch.setattr(amazon_prices, "fetch_prices", fetch)

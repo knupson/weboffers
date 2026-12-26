@@ -830,6 +830,10 @@ def _outside_unit_price(elements):
             continue
         if el.find_parent(class_=_SNS_CLASSES) is not None or el.find_parent(id=_SNS_IDS) is not None:
             continue
+        # «Includes $1.99 Amazon discount» (B0BC7B8H1J, 26/12/2026): con el priceToPay .a-offscreen
+        # vacío del diseño apex, el descuento de la promo se tomaba como precio en vez de $183.00.
+        if el.find_parent(id="promoMessaging") is not None:
+            continue
         if amount_of(text(el)) is not None:
             return el
     return None

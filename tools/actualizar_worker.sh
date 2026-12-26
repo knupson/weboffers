@@ -7,8 +7,9 @@ cd "$(dirname "$0")/.."
 git push origin HEAD:main
 git archive HEAD worker tools data/catalog.json | ssh docker "tar -x -C /opt/docker/franquicia400"
 # 10/11: el alta diaria corre el barrido; sin estos servicios barrido_amazon aborta con CHROME_BARRIDO_FALLA.
-SERVICIOS="weboffers-worker weboffers-amazon-ar weboffers-deployer weboffers-barrido weboffers-chrome weboffers-chrome-cdp weboffers-warp"
-ssh docker "cd /opt/docker/franquicia400/worker && docker compose -p franquicia400 up -d --build $SERVICIOS 2>&1 | tail -8"
+SERVICIOS="weboffers-worker weboffers-amazon-ar weboffers-amazon-scraper weboffers-deployer weboffers-barrido weboffers-chrome weboffers-chrome-cdp weboffers-warp"
+# 26/12: pipefail remoto; sin él, `| tail -8` tapaba un build fallido y el script seguía como si nada.
+ssh docker "set -o pipefail; cd /opt/docker/franquicia400/worker && docker compose -p franquicia400 up -d --build $SERVICIOS 2>&1 | tail -8"
 ssh docker "docker ps --filter name=franquicia400-weboffers --format '{{.Names}} {{.Status}}'"
 if [ "${1:-}" = "--reintentar" ]; then
   sleep 15

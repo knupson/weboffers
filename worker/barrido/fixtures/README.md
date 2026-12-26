@@ -9,3 +9,7 @@ Los selectores corresponden al parser upstream fijado; faltan capturas reales de
 backoff y reintento. Los bytes y duraciones son datos sintéticos del escenario, no mediciones.
 El lector de logs lo usa como contrato. Las pruebas de transporte usan `dogs_503.html`,
 `us_search.html`, respuestas OAuth sintéticas y formularios captcha construidos dentro del test.
+
+`amazon_dp_B0BC7B8H1J_promo.html.gz` es una captura real (no sintética) de `/dp/B0BC7B8H1J` bajada con el
+scraper el 26/12/2026 (ubicación New York 10001). Tiene «Includes $1.99 Amazon discount» en `#promoMessaging`
+y el precio real $183.00; la usa `test_vendor_precio_promo.py`.

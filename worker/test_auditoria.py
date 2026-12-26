@@ -300,7 +300,7 @@ def test_precios_de_chrome_primero_y_scraper_de_respaldo(tmp_path, monkeypatch):
         "B3": {"ships": None, "motivo": "error:TimeoutError"}}}), encoding="utf-8")
     llamados = []
 
-    def fake(base, products, today):
+    def fake(base, products, today, *_):
         llamados.append([p["asin"] for p in products])
         return {p["slug"]: {"asin": p["asin"], "amount": 50.0, "currency": "USD", "checked": today} for p in products}, len(products), 0
     monkeypatch.setattr(a, "fetch_prices", fake)

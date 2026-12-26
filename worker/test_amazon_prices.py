@@ -814,7 +814,7 @@ def test_chrome_paid_shipping_skips_scraper(tmp_path, monkeypatch):
         "B0SINDATO": {"ships": None, "free": None}}}), encoding="utf-8")
     pedidos = []
     monkeypatch.setattr(amazon_prices, "fetch_prices",
-                        lambda base, products, today: (pedidos.extend(p["slug"] for p in products), ({}, 0, len(products)))[1])
+                        lambda base, products, today, *_: (pedidos.extend(p["slug"] for p in products), ({}, 0, len(products)))[1])
     products = [{"slug": s, "asin": a, "store": "US", "name": s} for s, a in
                 (("pago", "B0PAGO"), ("noar", "B0NOAR"), ("sindato", "B0SINDATO"))]
     items, ok, missing = amazon_prices.prices_with_chrome("http://scraper", products, "2026-11-08",
@@ -856,3 +856,43 @@ def test_amazon_consulta_solo_el_proceso_actual(tmp_path, monkeypatch, modo, esp
     monkeypatch.setattr(amazon_prices, "fetch_prices", fetch)
     assert refresh_con_estado(catalog, tmp_path / "amazon-prices.json", AFTER_SEVEN)
     assert {p["slug"] for call in fetch.call_args_list for p in call.args[1]} == esperados
+
+
+def test_plausible_sin_lista_usa_el_ultimo_precio():
+    # lego-21336 el 26/12/2026: el scraper leyó USD 1.99 (descuento de la promo) con USD 182.99 el 25/12.
+    assert not amazon_prices.plausible((1.99, "USD"), {}, (182.99, "USD"))
+    assert amazon_prices.plausible((183.0, "USD"), {}, (182.99, "USD"))
+    assert amazon_prices.plausible((1.99, "USD"), {}, (182.99, "EUR"))
+    assert amazon_prices.plausible((1.99, "USD"), {}, None)
+    # El precio de lista sigue mandando cuando existe.
+    assert amazon_prices.plausible((150.0, "USD"), {"listPrice": {"amount": 200.0, "currency": "USD"}}, (1000.0, "USD"))
+
+
+def test_ultimos_precios_lee_el_historial_del_dia_anterior(tmp_path):
+    prices = tmp_path / "amazon-prices.json"
+    hist = tmp_path / "historial"
+    hist.mkdir()
+    (hist / "2026-12-25-amazon-prices.json").write_text(json.dumps({"date": "2026-12-25", "items": {
+        "a": {"amount": 182.99, "currency": "USD", "checked": "2026-12-25"},
+        "b": {"amount": 50.0, "currency": "USD", "checked": "2026-12-20"}}}), encoding="utf-8")
+    (hist / "2026-12-24-amazon-prices.json").write_text(json.dumps({"date": "2026-12-24", "items": {
+        "a": {"amount": 999.0, "currency": "USD", "checked": "2026-12-24"},
+        "c": {"amount": 120.0, "currency": "USD", "checked": "2026-12-24"}}}), encoding="utf-8")
+    (hist / "2026-12-26-amazon-prices.json").write_text(json.dumps({"date": "2026-12-26", "items": {
+        "a": {"amount": 1.99, "currency": "USD", "checked": "2026-12-26"}}}), encoding="utf-8")
+    # a: mediana de 182.99 (25/12) y 999.0 (24/12) = 182.99; el 1.99 de hoy no cuenta. b: «checked» viejo, se ignora.
+    assert amazon_prices.ultimos_precios(prices, "2026-12-26") == {"a": (182.99, "USD"), "c": (120.0, "USD")}
+    (hist / "2026-12-27-amazon-prices.json").write_text(json.dumps({"date": "2026-12-27", "items": {}}), encoding="utf-8")
+    # Mañana: el 1.99 del 26/12 entra al historial pero la mediana (1.99, 182.99, 999.0) sigue en 182.99.
+    assert amazon_prices.ultimos_precios(prices, "2026-12-27")["a"] == (182.99, "USD")
+    assert amazon_prices.ultimos_precios(None, "2026-12-26") == {}
+
+
+def test_scraper_descarta_precio_de_promo_contra_el_ultimo(monkeypatch):
+    products = [{"slug": "lego-21336", "asin": "B0BC7B8H1J", "store": "US"}]
+    monkeypatch.setattr(amazon_prices, "fetch_bulk", lambda *a: {"B0BC7B8H1J": {
+        "asin": "B0BC7B8H1J", "price": {"amount": 1.99, "currency": "USD"},
+        "availability": {"is_in_stock": True}}})
+    items, ok, missing = amazon_prices.fetch_prices("http://scraper", products, "2026-12-26",
+                                                    {"lego-21336": (182.99, "USD")})
+    assert items == {} and ok == 0 and missing == 1

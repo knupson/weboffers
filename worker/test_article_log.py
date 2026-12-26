@@ -78,7 +78,7 @@ def test_amazon_chrome_scraper_exitos_y_fallas(tmp_path, monkeypatch, capsys):
         'sin-oferta': {'ships': False, 'free': None, 'motivo': 'sin_oferta_ar'},
     }}))
     monkeypatch.setattr(amazon, 'pause', lambda: None)
-    monkeypatch.setattr(amazon, 'plausible', lambda parsed, product: product['slug'] != 'inverosimil')
+    monkeypatch.setattr(amazon, 'plausible', lambda parsed, product, last=None: product['slug'] != 'inverosimil')
     monkeypatch.setattr(amazon, 'fetch_chunk', lambda *args: ({
         **{s: {'price': {'amount': 180, 'currency': 'USD'}, 'availability': {'is_in_stock': True}}
            for s in ['scraper', 'inverosimil']},
